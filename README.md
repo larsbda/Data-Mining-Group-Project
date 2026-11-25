@@ -53,12 +53,39 @@ python3 -m venv .venv
 | Dec 6 | Submit showcase materials, source code, and the AI usage report on Canvas |
 | Dec 6 (tentative) | Online voting deadline from the course brief |
 
-## Split
-- Coordinated accounts: TODO
-- Privacy risks: TODO
-- Stream, evaluation and demo: TODO
+## Showcase build plan
 
-## Open questions
-- Which dataset? It needs authors and timestamps for the coordination part.
-- How do we get ground truth for coordinated accounts?
-- What counts as "real-time" for the demo?
+**Proposed format: Live demo.** Run a local, resettable replay on the showcase laptop. Each post updates the detectors as it arrives in replay order. Use post timestamps for detection windows and measure processing time separately from the on-screen replay speed.
+
+### The 60-second demo
+
+1. Ask visitors which of two bursts they would flag. Start with a viral link shared around the same time by many accounts. Switch to a replay where the same small group shares several different links in quick succession.
+2. As the second replay progresses, show links forming between accounts in a small graph. Click one edge to reveal which links the accounts shared, how often they did so, and how close together the posts were. Describe the alert as evidence of repeated behavior and leave intent open.
+3. Pause on a synthetic post that contains a contact detail. Show the detected category and the redacted preview. Close with one chart comparing coordination detection on the two kinds of bursts and one example the privacy detector gets wrong.
+
+### Workstreams
+
+| Proposed owner | Deliverable |
+| --- | --- |
+| Coordination | In `src/coordination.py`, build a sliding-window account graph. For the timing-only baseline, connect pairs that post close together in time. For the proposed detector, connect pairs that share multiple distinct links close together in time. For both methods, surface groups as connected components and retain the matching events as evidence. |
+| Privacy | In `src/privacy.py`, detect email addresses and phone numbers with pattern matching. Use a few context cues, such as first-person contact phrases and support-contact language, to help distinguish personal disclosure from public contact details. Return categories and a redacted preview. Use synthetic contact details in the showcase. |
+| Replay and integration | In `src/stream.py`, replay local fixtures in timestamp order. In `src/evaluate.py`, run both detectors on labeled fixtures and produce the comparison chart and metrics. In `demo/`, build one screen with scenario selection, pause, reset, and clickable graph evidence. Detector owners supply labels and review errors. |
+
+Agree on one input record before implementation: `post_id`, `author_id` (an alias in the showcase), `timestamp`, `subreddit`, `text`, and `urls`. Each detector processes one record at a time. The demo renders the resulting alerts and redacted evidence. Keep the core replay and detectors runnable without internet access.
+
+### Evaluation
+
+- **Coordination.** Create labeled scenarios for ordinary traffic, a viral burst, and planted groups with varied group sizes and posting intervals. Include a recurring benign pattern to see where repeated sharing still produces alerts. Choose windows and thresholds on development scenarios, then freeze them for held-out replays. Report the share of benign scenarios flagged, precision and recall on account pairs, and time from the first planted event to the first flagged pair within each planted group. Include missed groups in the results. If a suitable Reddit sample from the pilot is available, use it as background traffic with aliased authors and sanitized text. The planted groups supply the positive labels.
+- **Privacy.** Compare pattern matching alone with pattern matching plus context on held-out synthetic posts labeled for email or phone disclosure. Include obfuscated contacts, order IDs, and public support contacts. Report per-category precision and recall for disclosure alerts, and show one false positive or false negative with its cause.
+- **Showcase checks.** Replay both scenarios from reset on the showcase laptop with networking off. Confirm the same alerts appear each run, the edge evidence matches the replay, and the privacy alert masks the full detected span. Record a short backup walkthrough once the demo is stable.
+
+### Build milestones
+
+| Target | Checkpoint |
+| --- | --- |
+| Nov 25–26 | Assign owners, agree on the input record, and prepare development and held-out fixtures. |
+| Nov 27–28 | Run both detectors end to end from the command line. Produce baseline results and inspect representative misses and false alarms. |
+| Nov 29 | Connect the results to a single demo screen. If the graph is unfinished, use a clickable table of account pairs and keep the same evidence walkthrough. |
+| Nov 30 | Freeze the replay, rehearse the 60-second walkthrough, test offline on the showcase laptop, and record the backup. |
+| Dec 1 | Present the live demo and have the results chart ready for follow-up questions. |
+| Dec 2–6 | Package the showcase materials and source code, finish the AI usage report, and submit on Canvas. Keep a record of AI-assisted decisions, prompts, and validation as work happens. |
