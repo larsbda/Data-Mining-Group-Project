@@ -1,0 +1,16 @@
+# Data and results stay local; share download scripts instead
+data/raw/*
+data/interim/*
+!data/**/.gitkeep
+output/*
+!output/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Secrets and OS files
+.env
+.DS_Store
