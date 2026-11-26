@@ -21,6 +21,11 @@ class Post:
     text: str
     urls: tuple[str, ...]
 
+    def to_json(self) -> str:
+        record = asdict(self)
+        record["timestamp"] = self.timestamp.isoformat()
+        return json.dumps(record)
+
 
 def _parse_post(record: object) -> Post:
     if not isinstance(record, dict):
@@ -95,9 +100,7 @@ def main() -> None:
 
     try:
         for post in replay(load_posts(args.fixture), speed=args.speed):
-            record = asdict(post)
-            record["timestamp"] = post.timestamp.isoformat()
-            print(json.dumps(record), flush=True)
+            print(post.to_json(), flush=True)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 

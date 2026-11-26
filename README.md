@@ -5,7 +5,7 @@ AI3602 Data Mining final group project.
 ## Idea
 We combine our two pilot projects into one system that watches a stream of Reddit posts. It flags groups of accounts that seem to be working together, and users who are giving away personal information.
 
-The local stream replay is available. Both detectors and their evaluation are still placeholders.
+Local stream replay, coordination detection, and a synthetic coordination evaluation are available. Privacy detection is still a placeholder.
 
 ## Course project brief
 
@@ -30,6 +30,7 @@ data/raw/        downloaded datasets (not committed)
 data/interim/    processed data (not committed)
 src/
   stream.py        replay posts as a stream
+  import_arctic.py convert Arctic Shift samples to replay JSONL
   coordination.py  coordinated-account detection
   privacy.py       personal-information detection
   evaluate.py      evaluation of both parts
@@ -57,6 +58,43 @@ python -m src.stream demo/fixtures/coordination.jsonl --speed 5
 The CLI emits one JSON object per line in timestamp order. The default runs without a delay. `--speed 5` plays at five times the original rate while preserving the event timestamps. Fixtures use timezone-aware ISO 8601 timestamps, and the replay outputs them in UTC. Posts with identical timestamps keep their file order.
 
 For detector integration, use `from src.stream import load_posts, replay` and iterate over `replay(load_posts(path))` to receive `Post` records. The two fixtures are synthetic showcase inputs. The viral case shares one link, and the second adds repeated sharing by `ash`, `birch`, and `cedar` plus a synthetic email disclosure in post `c09`.
+
+### Replay an Arctic Shift sample
+
+Save a small batch from the [Arctic Shift search API](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#search), then convert it offline. These commands request up to 12 submissions and 12 comments from r/Python on May 1, 2024. Use `curl.exe` in Windows PowerShell.
+
+```sh
+curl -fsSL 'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=Python&after=2024-05-01&before=2024-05-02&limit=12&sort=asc&fields=id,author,created_utc,subreddit,title,selftext,url' -o data/raw/arctic-posts.json
+curl -fsSL 'https://arctic-shift.photon-reddit.com/api/comments/search?subreddit=Python&after=2024-05-01&before=2024-05-02&limit=12&sort=asc&fields=id,author,created_utc,subreddit,body' -o data/raw/arctic-comments.json
+python -m src.import_arctic --posts data/raw/arctic-posts.json --comments data/raw/arctic-comments.json --output data/interim/arctic-python.jsonl
+python -m src.stream data/interim/arctic-python.jsonl
+```
+
+The importer accepts either response or both together. Submissions combine title and body with a blank line. Comments use their body. The importer keeps links written in the text and submission destinations, excluding the submission's own permalink as a destination. It namespaces Reddit IDs, normalizes timestamps to UTC, and skips deleted or missing authors. Author aliases are consistent across both inputs within one conversion and can change when the input batch changes.
+
+Keep the raw responses and converted files in the Git-ignored data directories. Aliases replace the author field. The text and URLs still come from real posts, so use the synthetic fixtures for the public walkthrough. The archive sample provides background traffic for integration and carries no coordination or privacy labels.
+
+### Try coordination detection
+
+```sh
+python -m src.coordination demo/fixtures/viral.jsonl --mode timing
+python -m src.coordination demo/fixtures/viral.jsonl --mode links
+python -m src.coordination demo/fixtures/coordination.jsonl --mode links
+```
+
+The CLI emits one JSON alert per newly active account pair, with matching post IDs, timestamps, normalized URLs, and the current connected groups. The timing baseline connects distinct accounts that post within five seconds of each other. Link mode also requires at least two distinct shared URLs within a 60-second rolling window. These defaults are for trying the fixtures and can be changed with `--gap-seconds`, `--window-seconds`, and `--min-shared-links`.
+
+For demo integration, call `CoordinationDetector.update(post)` for each replayed `Post`. It returns the active graph edges and their evidence. Use `connected_groups(edges)` for the current account groups and create a fresh detector on replay reset.
+
+### Run the coordination evaluation
+
+```sh
+python -m src.evaluate
+```
+
+The evaluator chooses each method's posting-gap threshold from 2, 5, and 10 seconds using pair F1 on three development scenarios. It keeps the window at 60 seconds and the link threshold at two distinct URLs, then scores five separate synthetic scenarios. The JSON report includes pair precision and recall, flagged benign scenarios, and group alert delays. Add `--background path/to/replay.jsonl` to include a separate, unlabeled archive alert count.
+
+In these synthetic scenarios, both methods recovered four of five planted pairs. Requiring repeated links reduced false pair alerts from twelve to one, while the median first alert for detected groups increased from 3 to 35 seconds. The remaining false alert came from repeated benign sharing. One planted group posted too far apart for either method to catch. These results describe the designed scenarios.
 
 ## Timeline
 | Date | Goal |
