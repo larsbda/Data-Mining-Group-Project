@@ -5,7 +5,7 @@ AI3602 Data Mining final group project.
 ## Idea
 We combine our two pilot projects into one system that watches a stream of Reddit posts. It flags groups of accounts that seem to be working together, and users who are giving away personal information.
 
-The four modules under `src/` are placeholders for the stream replay, both detectors, and their evaluation.
+The local stream replay is available. Both detectors and their evaluation are still placeholders.
 
 ## Course project brief
 
@@ -44,6 +44,19 @@ output/          results (not committed)
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
+
+## Run the local replay
+
+From the repository root with Python 3.10 or newer:
+
+```sh
+python -m src.stream demo/fixtures/viral.jsonl
+python -m src.stream demo/fixtures/coordination.jsonl --speed 5
+```
+
+The CLI emits one JSON object per line in timestamp order. The default runs without a delay. `--speed 5` plays at five times the original rate while preserving the event timestamps. Fixtures use timezone-aware ISO 8601 timestamps, and the replay outputs them in UTC. Posts with identical timestamps keep their file order.
+
+For detector integration, use `from src.stream import load_posts, replay` and iterate over `replay(load_posts(path))` to receive `Post` records. The two fixtures are synthetic showcase inputs. The viral case shares one link, and the second adds repeated sharing by `ash`, `birch`, and `cedar` plus a synthetic email disclosure in post `c09`.
 
 ## Timeline
 | Date | Goal |

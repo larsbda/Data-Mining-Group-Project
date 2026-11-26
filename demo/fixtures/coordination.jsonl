@@ -1,0 +1,12 @@
+{"post_id":"c01","author_id":"ash","timestamp":"2026-11-26T09:00:00Z","subreddit":"demo_news","text":"The weekend festival schedule is out.","urls":["https://example.org/festival"]}
+{"post_id":"c02","author_id":"birch","timestamp":"2026-11-26T09:00:01Z","subreddit":"demo_events","text":"Just saw this, anyone going?","urls":["https://example.org/festival"]}
+{"post_id":"c03","author_id":"cedar","timestamp":"2026-11-26T09:00:03Z","subreddit":"demo_local","text":"The afternoon show looks fun.","urls":["https://example.org/festival"]}
+{"post_id":"c04","author_id":"elm","timestamp":"2026-11-26T09:00:03Z","subreddit":"demo_music","text":"Sharing the lineup here too.","urls":["https://example.org/festival"]}
+{"post_id":"c05","author_id":"fern","timestamp":"2026-11-26T09:00:05Z","subreddit":"demo_news","text":"Has anyone tried the shuttle?","urls":["https://example.org/festival"]}
+{"post_id":"c06","author_id":"ash","timestamp":"2026-11-26T09:00:12Z","subreddit":"demo_travel","text":"Here's the updated shuttle map.","urls":["https://example.org/shuttle"]}
+{"post_id":"c07","author_id":"birch","timestamp":"2026-11-26T09:00:13Z","subreddit":"demo_events","text":"The shuttle map was updated.","urls":["https://example.org/shuttle"]}
+{"post_id":"c08","author_id":"cedar","timestamp":"2026-11-26T09:00:14Z","subreddit":"demo_local","text":"Check the new shuttle map.","urls":["https://example.org/shuttle"]}
+{"post_id":"c09","author_id":"hazel","timestamp":"2026-11-26T09:00:17Z","subreddit":"demo_local","text":"If you find my scarf, my email is hazel@example.org.","urls":[]}
+{"post_id":"c10","author_id":"ash","timestamp":"2026-11-26T09:00:21Z","subreddit":"demo_news","text":"Parking details are here.","urls":["https://example.org/parking"]}
+{"post_id":"c11","author_id":"birch","timestamp":"2026-11-26T09:00:22Z","subreddit":"demo_events","text":"Sharing the parking info.","urls":["https://example.org/parking"]}
+{"post_id":"c12","author_id":"cedar","timestamp":"2026-11-26T09:00:23Z","subreddit":"demo_local","text":"Here's where to park.","urls":["https://example.org/parking"]}
