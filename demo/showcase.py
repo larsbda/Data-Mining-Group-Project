@@ -11,6 +11,8 @@ from tkinter import ttk
 from src.coordination import Match, Pair, connected_groups
 from src.stream import load_posts
 
+from .evidence_view import EvidenceView
+from .prepare_evidence import EvidenceCase, load_cases
 from .prepare_replay import FIXTURES, is_planted
 from .session import ReplayFrame, ReplaySession
 
@@ -35,8 +37,10 @@ RECENT_DOT = "#a1c5ef"
 
 
 class Showcase:
-    def __init__(self, root: tk.Tk, fixture: Path | None = None) -> None:
+    def __init__(self, root: tk.Tk, fixture: Path | None = None, evidence: list[EvidenceCase] | None = None) -> None:
         self.root = root
+        self.evidence_cases = evidence
+        self.evidence_window: tk.Toplevel | None = None
         self.scenarios = SCENARIOS.copy()
         initial_scenario = "Viral burst"
         if fixture is not None:
@@ -112,6 +116,8 @@ class Showcase:
         self.step_button = ttk.Button(controls, text="Next post", command=self.step)
         self.step_button.pack(side="left", padx=(0, 5))
         ttk.Button(controls, text="Reset", command=self.reset).pack(side="left")
+        if self.evidence_cases:
+            ttk.Button(controls, text="Archive evidence", command=self.open_evidence).pack(side="left", padx=(5, 0))
         ttk.Label(controls, textvariable=self.status, style="Muted.TLabel").pack(side="right")
 
         body = ttk.Frame(layout)
@@ -185,6 +191,17 @@ class Showcase:
         evidence = ttk.Label(graph_panel, textvariable=self.evidence, style="Panel.TLabel", anchor="nw", justify="left")
         evidence.pack(fill="x")
         evidence.bind("<Configure>", lambda event: evidence.configure(wraplength=event.width))
+
+    def open_evidence(self) -> None:
+        if not self.evidence_cases:
+            return
+        self._pause()
+        self._update_controls()
+        if self.evidence_window is not None and self.evidence_window.winfo_exists():
+            self.evidence_window.lift()
+            return
+        self.evidence_window = tk.Toplevel(self.root)
+        EvidenceView(self.evidence_window, self.evidence_cases)
 
     def reset(self, _event: tk.Event | None = None) -> None:
         self._pause()
@@ -547,11 +564,13 @@ class Showcase:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, help="add a demo-safe replay JSONL file")
+    parser.add_argument("--evidence", type=Path, help="add the archive evidence view using an aliased evidence export")
     args = parser.parse_args()
     root = tk.Tk()
     try:
-        Showcase(root, args.fixture)
-    except (OSError, ValueError) as error:
+        evidence = load_cases(args.evidence) if args.evidence else None
+        Showcase(root, args.fixture, evidence)
+    except (OSError, ValueError, KeyError, TypeError) as error:
         root.destroy()
         parser.exit(1, f"{parser.prog}: {error}\n")
     root.mainloop()

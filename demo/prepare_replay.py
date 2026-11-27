@@ -60,14 +60,13 @@ def main() -> None:
     parser.add_argument("background", type=Path, help="normalized archive replay JSONL")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--show-subreddits", action="store_true", help="use public subreddit names as community labels")
+    parser.add_argument("--archive-only", action="store_true", help="omit the planted showcase events")
     args = parser.parse_args()
     if args.output.resolve() == args.background.resolve():
         parser.error("--output must differ from the background replay")
     try:
-        events = prepare(
-            load_posts(args.background), load_posts(FIXTURES / "showcase-injection.jsonl"),
-            show_subreddits=args.show_subreddits,
-        )
+        injection = [] if args.archive_only else load_posts(FIXTURES / "showcase-injection.jsonl")
+        events = prepare(load_posts(args.background), injection, show_subreddits=args.show_subreddits)
         args.output.write_text("".join(event.to_json() + "\n" for event in events), encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
