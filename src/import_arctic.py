@@ -5,6 +5,7 @@ import json
 import re
 import sys
 import tempfile
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -55,11 +56,14 @@ def _read_search_response(path: Path) -> list:
 
 def convert(posts_path: Path | None, comments_path: Path | None) -> list[Post]:
     """Normalize a batch, sharing one author alias map across both sources."""
+    sources = ((path, prefix) for path, prefix in ((posts_path, "t3_"), (comments_path, "t1_")) if path is not None)
+    return _convert_sources(sources)
+
+
+def _convert_sources(sources: Iterable[tuple[Path, str]]) -> list[Post]:
     aliases: dict[str, str] = {}
     posts: dict[str, Post] = {}
-    for path, prefix in ((posts_path, "t3_"), (comments_path, "t1_")):
-        if path is None:
-            continue
+    for path, prefix in sources:
         for index, row in enumerate(_read_search_response(path), start=1):
             if not isinstance(row, dict):
                 raise ValueError(f"{path}: data row {index} must be an object")
@@ -98,11 +102,11 @@ def convert(posts_path: Path | None, comments_path: Path | None) -> list[Post]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--posts", type=Path, help="saved posts/search JSON response")
-    parser.add_argument("--comments", type=Path, help="saved comments/search JSON response")
+    parser.add_argument("--posts", type=Path, action="append", default=[], help="saved posts/search JSON response (repeatable)")
+    parser.add_argument("--comments", type=Path, action="append", default=[], help="saved comments/search JSON response (repeatable)")
     parser.add_argument("--output", type=Path, required=True, help="destination JSONL file")
     args = parser.parse_args()
-    sources = [path.resolve() for path in (args.posts, args.comments) if path is not None]
+    sources = [path.resolve() for path in (*args.posts, *args.comments)]
     if not sources:
         parser.error("provide --posts, --comments, or both")
     if args.output.resolve() in sources:
@@ -110,7 +114,7 @@ def main() -> None:
 
     temporary_path = None
     try:
-        posts = convert(args.posts, args.comments)
+        posts = _convert_sources([(path, "t3_") for path in args.posts] + [(path, "t1_") for path in args.comments])
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=args.output.parent, delete=False
         ) as temporary:

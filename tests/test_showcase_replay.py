@@ -1,0 +1,54 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare
+from demo.session import ReplaySession
+from src.stream import Post
+
+
+class ShowcaseReplayTests(unittest.TestCase):
+    def test_archive_export_replaces_source_fields_and_preserves_link_equality(self):
+        timestamp = datetime(2024, 5, 1, tzinfo=timezone.utc)
+        first = Post("original-id", "real-user", timestamp, "original-community", "original text",
+                     ("https://www.example.org/article?utm_source=one",))
+        second = Post("other-id", "real-user", timestamp + timedelta(seconds=4), "other-community", "other text",
+                      ("https://example.org/article",))
+
+        archive = prepare([second, first], [])
+
+        self.assertEqual(archive[0].timestamp, DEMO_START)
+        self.assertEqual(archive[1].timestamp - archive[0].timestamp, timedelta(seconds=4))
+        self.assertEqual(archive[0].author_id, archive[1].author_id)
+        self.assertEqual(archive[0].urls, archive[1].urls)
+        self.assertNotEqual(archive[0].subreddit, archive[1].subreddit)
+        self.assertFalse(any("original" in post.to_json() or "real-user" in post.to_json() for post in archive))
+
+    def test_planted_privacy_survives_export_and_is_masked_by_session(self):
+        archive = Post("source", "real-user", DEMO_START, "archive", "discard this", ())
+        injected = Post("synthetic", "demo-user", DEMO_START, "synthetic", "My email is demo@example.org.", ())
+        session = ReplaySession(prepare([archive], [injected]))
+
+        session.advance()
+        frame = session.advance()
+
+        self.assertEqual(frame.post.subreddit, PLANTED)
+        self.assertEqual(frame.privacy.redacted_text, "My email is [EMAIL REDACTED].")
+        self.assertTrue(session.finished)
+
+    def test_planted_posts_can_cross_communities_without_changing_account_identity(self):
+        archive = [
+            Post("a", "first", DEMO_START, "alpha", "hidden", ()),
+            Post("b", "second", DEMO_START, "beta", "hidden", ()),
+        ]
+        injection = [
+            Post("s1", "same", DEMO_START, "community-1", "generated", ()),
+            Post("s2", "same", DEMO_START, "community-2", "generated", ()),
+        ]
+        session = ReplaySession(prepare(archive, injection, show_subreddits=True))
+        planted = [post for post in session.posts if is_planted(post)]
+
+        while not session.finished:
+            session.advance()
+
+        self.assertEqual(len({post.author_id for post in planted}), 1)
+        self.assertEqual(session.communities_by_author[planted[0].author_id], {"r/alpha", "r/beta"})

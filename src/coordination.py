@@ -21,7 +21,8 @@ class Match:
     urls: tuple[str, ...]
 
 
-def _normalize_url(url: str) -> str | None:
+def normalize_url(url: str) -> str | None:
+    """Return a common story key for ordinary URL and tracking variants."""
     try:
         parsed = urlsplit(url)
         host = parsed.hostname
@@ -84,7 +85,7 @@ class CoordinationDetector:
 
         urls = set()
         if self.mode == "links":
-            urls = {key for url in post.urls if (key := _normalize_url(url)) is not None}
+            urls = {key for url in post.urls if (key := normalize_url(url)) is not None}
 
         for previous, previous_urls in self._recent:
             if previous.author_id == post.author_id:
