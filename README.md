@@ -5,7 +5,7 @@ AI3602 Data Mining final group project.
 ## Idea
 We combine our two pilot projects into one system that watches a stream of Reddit posts. It flags groups of accounts that seem to be working together, and users who are giving away personal information.
 
-Local stream replay, coordination detection, and a synthetic coordination evaluation are available. Privacy detection is still a placeholder.
+Local stream replay, both detectors, synthetic evaluations, and the offline showcase are available.
 
 ## Course project brief
 
@@ -59,6 +59,34 @@ The CLI emits one JSON object per line in timestamp order. The default runs with
 
 For detector integration, use `from src.stream import load_posts, replay` and iterate over `replay(load_posts(path))` to receive `Post` records. The two fixtures are synthetic showcase inputs. The viral case shares one link, and the second adds repeated sharing by `ash`, `birch`, and `cedar` plus a synthetic email disclosure in post `c09`.
 
+### Launch the offline showcase
+
+```sh
+python -m demo.showcase
+```
+
+The desktop window uses Tkinter and the bundled synthetic fixtures. Choose **Viral burst** or **Repeated coordination**, then play at 5× speed or step through one post at a time. The counters show distinct pairs flagged so far by each method. The graph shows current repeated-link edges. Select an edge or its table row to inspect the matching links and UTC timestamps. The privacy panel keeps the latest masked disclosure visible. Reset clears the feed, alerts, and detector state.
+
+### Run the larger archive showcase
+
+```sh
+python -m demo.showcase --fixture data/interim/showcase-archive.jsonl
+```
+
+The tested replay uses 1,230 archived submissions from r/technology and r/technews, sampled in bounded windows in May 2024, with 22 labeled synthetic events. The display batches archive events and shows simulated time. **All accounts** adds one fixed dot per account as it appears. **Subreddits** groups accounts by where they have posted during the replay. An account moves to the middle once it has posted in both communities. Dashed edges mark repeated-link alerts with matching posts in different subreddits. **Clusters** gives the detector's connected groups more room and labels their accounts. Click an edge to inspect its story labels and posting gaps. The replay plays planted events individually and pauses at the planted privacy alert. Playback compression changes the pacing on screen while the detectors still see the original event gaps.
+
+To prepare another replay, save Arctic Shift responses as in the next section and pass one `--posts` for each response in the same import. The importer shares one alias map across sources. For example:
+
+```sh
+python -m src.import_arctic --posts data/raw/arctic-technology-2024-05-01.json --posts data/raw/arctic-technews-2024-05-01.json --output data/interim/archive.jsonl
+python -m demo.prepare_replay data/interim/archive.jsonl --show-subreddits --output data/interim/showcase-custom.jsonl
+python -m demo.showcase --fixture data/interim/showcase-custom.jsonl
+```
+
+The exporter replaces archive text, IDs, account names, URLs, and absolute dates with generated previews, labels, and relative replay times. It aliases community names by default, and `--show-subreddits` displays the original public subreddit names. Story labels preserve normalized link equality. Keep raw and derived archive files local, and pass only a reviewed export to `--fixture`.
+
+The detector flagged no repeated-link account pairs on the unmodified 1,230-submission archive sample at the demo settings (five-second gap, 60-second window). Two exploratory settings, 30 seconds with a 10-minute window and two minutes with a one-hour window, also produced zero pairs. The archive is unlabeled, so those results document the rule's behavior on this sample. The demo's highlighted groups are planted.
+
 ### Replay an Arctic Shift sample
 
 Save a small batch from the [Arctic Shift search API](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#search), then convert it offline. These commands request up to 12 submissions and 12 comments from r/Python on May 1, 2024. Use `curl.exe` in Windows PowerShell.
@@ -86,7 +114,17 @@ The CLI emits one JSON alert per newly active account pair, with matching post I
 
 For demo integration, call `CoordinationDetector.update(post)` for each replayed `Post`. It returns the active graph edges and their evidence. Use `connected_groups(edges)` for the current account groups and create a fresh detector on replay reset.
 
-### Run the coordination evaluation
+### Try privacy detection
+
+```sh
+python -m src.privacy demo/fixtures/coordination.jsonl
+```
+
+The privacy CLI emits JSON alerts with a masked preview. For demo integration, call `scan(post.text)` from `src.privacy`. It returns contact spans in the original text, disclosure alerts, and a preview that masks every recognized contact, including context-suppressed matches. `--patterns-only` on the CLI or `scan(text, use_context=False)` in Python disables context filtering.
+
+The patterns cover ordinary email addresses and North American phone numbers. Nearby wording helps distinguish personal disclosures from support contacts and order references. Use synthetic posts on the public demo screen because obfuscated details, other phone formats, and other categories of personal information can remain visible in the preview.
+
+### Run both evaluations
 
 ```sh
 python -m src.evaluate
@@ -95,6 +133,22 @@ python -m src.evaluate
 The evaluator chooses each method's posting-gap threshold from 2, 5, and 10 seconds using pair F1 on three development scenarios. It keeps the window at 60 seconds and the link threshold at two distinct URLs, then scores five separate synthetic scenarios. The JSON report includes pair precision and recall, flagged benign scenarios, and group alert delays. Add `--background path/to/replay.jsonl` to include a separate, unlabeled archive alert count.
 
 In these synthetic scenarios, both methods recovered four of five planted pairs. Requiring repeated links reduced false pair alerts from twelve to one, while the median first alert for detected groups increased from 3 to 35 seconds. The remaining false alert came from repeated benign sharing. One planted group posted too far apart for either method to catch. These results describe the designed scenarios.
+
+The `privacy` section compares pattern-only and contextual alerts on 11 labeled synthetic posts. In this set, context filtering removes three false category alerts while both modes miss one obfuscated email and one obfuscated phone number.
+
+### Historical coordination benchmark
+
+The benchmark uses the 13 highest-karma accounts on [Reddit's published list of suspected influence-operation accounts](https://www.reddit.com/r/reddit.com/wiki/suspiciousaccounts/). Arctic Shift returned 680 submissions for eight of the 13 accounts within the requested January 2015 to April 2018 range. Six account queries reached the 100-submission cap. Seven of the eight queried subreddit-day windows with the most recovered cohort submissions provided same-era background traffic. The combined import contains 947 submissions, including 267 from outside the recovered cohort. Background accounts have unknown labels.
+
+At the showcase thresholds, the detector flagged zero pairs in the combined replay. Ignoring timing, one recovered cohort pair shared two distinct links. The closest gaps for those links were about two and a half hours and ten days. The platform's account labels provide an independent reference, while pair-level coordination, archive completeness, and intent remain unverified.
+
+```sh
+python -m src.benchmark_coordination data/interim/ira-cohort.jsonl --mixed data/interim/ira-mixed.jsonl
+```
+
+To reproduce the imports, pass the account-specific Arctic Shift submissions responses to `src.import_arctic` to create the cohort replay. Pass those same files plus the background responses in one import to create the mixed replay. The benchmark resolves cohort membership by matching stable post IDs across the two imports. Its report contains aggregate counts.
+
+Keep the five-second rule as the showcase detector for fast repeated sharing. A separate historical experiment could use near-duplicate titles or post text and rare shared links over a longer window. Compare those signals against ordinary cross-posts from the same subreddits and dates, freeze thresholds before testing a new case, and report the evidence behind each candidate for review. This experiment would require recovering the authored text, since the historical queries above requested link and timing fields.
 
 ## Timeline
 | Date | Goal |
