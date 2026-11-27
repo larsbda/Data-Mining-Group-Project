@@ -34,6 +34,10 @@ src/
   coordination.py  coordinated-account detection
   privacy.py       personal-information detection
   evaluate.py      evaluation of both parts
+  review_coordination.py  historical link and text matching
+  benchmark_coordination.py  labeled-cohort archive benchmark
+  community_signals.py  co-commenting and domain sharing
+  mobilization.py  activity around a cross-subreddit link
 notebooks/       exploration
 demo/            showcase demo
 poster/          poster and slides
@@ -41,10 +45,8 @@ output/          results (not committed)
 ```
 
 ## Setup
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-```
+
+Use Python 3.10 or newer from the repository root. The detectors and exporters use the standard library. The desktop demo also requires Tkinter. Run `python -m tkinter` to verify that it opens a test window. The bundled synthetic showcase runs on a fresh checkout. Archive replays and evidence exports require the local `data/interim/` files described below.
 
 ## Run the local replay
 
@@ -86,6 +88,39 @@ python -m demo.showcase --fixture data/interim/showcase-custom.jsonl
 The exporter replaces archive text, IDs, account names, URLs, and absolute dates with generated previews, labels, and relative replay times. It aliases community names by default, and `--show-subreddits` displays the original public subreddit names. Story labels preserve normalized link equality. Keep raw and derived archive files local, and pass only a reviewed export to `--fixture`.
 
 The detector flagged no repeated-link account pairs on the unmodified 1,230-submission archive sample at the demo settings (five-second gap, 60-second window). Two exploratory settings, 30 seconds with a 10-minute window and two minutes with a one-hour window, also produced zero pairs. The archive is unlabeled, so those results document the rule's behavior on this sample. The demo's highlighted groups are planted.
+
+### Explore real archive evidence
+
+```sh
+python -m demo.evidence_view data/interim/showcase-evidence.json
+```
+
+The **Historical case** compares both shared-link gaps from the real reviewed pair against the live detector's five-second cutoff. **Documented cross-post** shows a single account's seven observed subreddit destinations and lets you inspect matched posts, including the r/news and r/worldnews comparison. **News archive** explores a separate July 5–6, 2024 pilot. Four capped Arctic Shift requests produced 395 usable submissions, seven shared URLs, and 11 accounts active in both communities. Three shared stories involved distinct accounts. The timing-only detector flagged ten pairs, and the repeated-link detector flagged zero.
+
+List rows represent matched posts. Select one for account aliases, subreddit labels, the time gap, and archived net score and comment counts when available. These are engagement snapshots. The data contains neither voter identities nor individual vote timestamps.
+
+**Thread activity** recreates the cross-link from r/conspiracy to r/Documentaries described by Kumar et al. on May 5, 2015. It bins archived comments by hour for 12 hours on each side. A source-community member has archived activity in r/conspiracy and no observed activity in r/Documentaries over the period 30 to three days before the link. The comparison is the closest in pre-event comment volume among five shortlisted r/Documentaries threads, aligned by thread age. [Stanford paper and data](https://snap.stanford.edu/conflict/)
+
+The linked thread went from **45 to 72 source-member comments** and from **694 to 1,011 identifiable comments overall**. The source-member share moved from **6.5% to 7.1%**. The comparison went from 85 to 21 identifiable comments, with zero source-member comments in both windows. Its much lower starting volume makes this an exploratory comparison. Toggle **Show all identifiable comments** to see how total activity changes the interpretation.
+
+**Domain sharing** compares two screens over the same 14-day window. The exact-link screen found zero pairs in the 395-post news pilot. The domain screen found one pair that shared four distinct article URLs from the same uncommon host, two per account. The broader domain signal surfaced nine candidate pairs in the 947-post historical sample, five involving two accounts in the published cohort and four involving one. These are exploratory leads from uneven archive samples. The co-commenting screen found zero qualifying pairs in 3,311 identifiable comments across six r/Documentaries threads.
+
+To open the archive view from the desktop replay, add `--evidence`. The following fixture contains the same news sample with generated post previews and no planted events:
+
+```sh
+python -m demo.prepare_replay data/interim/news-pilot.jsonl --archive-only --show-subreddits --output data/interim/showcase-news.jsonl
+python -m demo.showcase --fixture data/interim/showcase-news.jsonl --evidence data/interim/showcase-evidence.json
+```
+
+To rebuild the evidence file, import the saved r/news and r/worldnews responses together. Use the [Graphika cross-post account](https://secondaryinfektion.org/report/the-effort-and-the-impact/) to retrieve a separate archived submissions response for the documented case. Include `id,author,created_utc,subreddit,url,title,score,num_comments` in the requests. Import that account's response separately. The score files used by `--snapshot` are saved API responses. The option is repeatable. The exporter replaces archive usernames, post IDs, original text, and links with aliases and generated labels.
+
+```sh
+python -m demo.prepare_evidence --historical data/interim/ira-mixed-titled.jsonl --cohort data/interim/ira-cohort.jsonl --crossposts data/interim/documented-crossposts.jsonl --news data/interim/news-pilot.jsonl --output data/interim/showcase-evidence.json
+```
+
+Pass `--activity data/interim/crosslink-activity.json` to the evidence exporter to include the comment chart. To rebuild that file, save the Arctic Shift lookup for the source post `34wxgc`, the comment tree for target `34vlsi`, and the thread trees and submission metadata for the five comparison candidates (`34tqee`, `34y3hq`, `352nrd`, `34q2a1`, and `34pr6w`). Save author aggregates for r/conspiracy and r/Documentaries over the pre-event period described above. Run `python -m src.mobilization --help` for the input flags. The showcase uses `--hours 12 --bin-minutes 60` and exports aggregate counts only. [Arctic Shift comments and aggregation endpoints](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#comments-tree)
+
+For the underlying archive signals, run `python -m src.community_signals --posts data/interim/news-pilot.jsonl` or pass saved comment responses with repeated `--comments` flags. The domain screen uses a 14-day window, considers hosts shared by at most five accounts in the input, and requires each account to share at least two articles and at least one the other account did not share. The co-commenting screen requires the pair to comment within five minutes of each other on at least two threads and reports the closest gap per thread.
 
 ### Replay an Arctic Shift sample
 
@@ -148,7 +183,25 @@ python -m src.benchmark_coordination data/interim/ira-cohort.jsonl --mixed data/
 
 To reproduce the imports, pass the account-specific Arctic Shift submissions responses to `src.import_arctic` to create the cohort replay. Pass those same files plus the background responses in one import to create the mixed replay. The benchmark resolves cohort membership by matching stable post IDs across the two imports. Its report contains aggregate counts.
 
-Keep the five-second rule as the showcase detector for fast repeated sharing. A separate historical experiment could use near-duplicate titles or post text and rare shared links over a longer window. Compare those signals against ordinary cross-posts from the same subreddits and dates, freeze thresholds before testing a new case, and report the evidence behind each candidate for review. This experiment would require recovering the authored text, since the historical queries above requested link and timing fields.
+### Review longer-term coordination
+
+```sh
+python -m src.review_coordination data/interim/ira-mixed-titled.jsonl --cohort data/interim/ira-cohort.jsonl
+```
+
+The offline review ranks pairs using evidence within a 14-day window. A rare link appears under at most five accounts in the input. Text matching compares adjacent word pairs after stripping URLs and requires at least six words and 0.8 Jaccard similarity. At least one shared word pair must appear under at most 15 accounts. A candidate needs multiple matching post pairs, supported by two distinct rare links, two text matches on separate posts, or a rare-link match plus a separate text match. Use the report's post references, time gaps, and matching signals for human review.
+
+Use `--links-only` to run the exact-link screen over the same window without text similarity.
+
+To build a titled replay, use the Arctic Shift [post lookup endpoint](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#id-lookup) with the post IDs from the mixed replay and request `id,author,created_utc,subreddit,url,title`. Save the batches and pass them to `src.import_arctic` together. The original cohort replay supplies the optional account labels through stable post IDs.
+
+In the 947-post historical sample, all titles were recovered and 736 met the minimum text length. The review surfaced one pair from the published cohort based on two rare shared links. Text similarity added no candidates in this sample. The same-era comparison traffic has unknown labels. The report contains archived links and IDs for local review, so keep it out of the public showcase export.
+
+For a second check, I used the same settings on [Reddit's 2019 Secondary Infektion case](https://www.reddit.com/r/RedditSafety/comments/e74nml/suspected_campaign_from_russia_on_reddit/). I queried the two accounts identified in the narrative and the first eight other accounts in the published table. Arctic Shift returned seven submissions from three accounts. I added 223 submissions sampled from the same subreddit-day windows. The review surfaced zero pairs. This limited check covers submission titles and links. Vote histories used in Reddit's investigation were outside the inputs.
+
+```sh
+python -m src.review_coordination data/interim/secondary-mixed.jsonl --cohort data/interim/secondary-cohort.jsonl
+```
 
 ## Timeline
 | Date | Goal |
