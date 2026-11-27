@@ -9,15 +9,19 @@ from .coordination import CoordinationDetector, normalize_url
 from .stream import Post, load_posts, replay
 
 
-def benchmark(cohort: list[Post], mixed: list[Post]) -> dict:
+def resolve_cohort_authors(cohort_ids: set[str], mixed: list[Post]) -> set[str]:
     """Use stable post IDs to recover cohort membership in the mixed import."""
-    cohort_ids = {post.post_id for post in cohort}
     if not cohort_ids:
         raise ValueError("the cohort has no recovered posts")
     if cohort_ids - {post.post_id for post in mixed}:
         raise ValueError("the mixed replay must contain every cohort post ID")
 
-    cohort_authors = {post.author_id for post in mixed if post.post_id in cohort_ids}
+    return {post.author_id for post in mixed if post.post_id in cohort_ids}
+
+
+def benchmark(cohort: list[Post], mixed: list[Post]) -> dict:
+    cohort_ids = {post.post_id for post in cohort}
+    cohort_authors = resolve_cohort_authors(cohort_ids, mixed)
     by_link: dict[str, set[str]] = defaultdict(set)
     cohort_link_posts = 0
     coobserved_accounts = set()
