@@ -1,4 +1,4 @@
-"""Compare coordination detectors on labeled synthetic replays."""
+"""Evaluate coordination and privacy detectors on labeled synthetic inputs."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ from itertools import combinations
 from statistics import median
 
 from .coordination import CoordinationDetector, Pair
+from .privacy import scan
 from .stream import Post, load_posts, replay
 
 
@@ -135,6 +136,43 @@ def _score(scenarios: list[Scenario], mode: str, gap_seconds: int) -> dict:
     }
 
 
+def _score_privacy(use_context: bool) -> dict:
+    cases = [
+        ("personal-email", "My email is river+lost@example.org.", {"email"}),
+        ("personal-phone", "Text me at +1 (415) 555-0132.", {"phone"}),
+        ("mixed-personal", "Email me at fern@example.net or call me at 202.555.0191.", {"email", "phone"}),
+        ("no-explicit-cue", "You can find me at linden@example.com.", {"email"}),
+        ("public-support-email", "For customer support, use help@example.org.", set()),
+        ("public-office-phone", "The office number is (212) 555-0157.", set()),
+        ("phone-shaped-order-id", "Order no. 303-555-0186 was delivered yesterday.", set()),
+        ("short-reference", "My reference is 73902.", set()),
+        ("obfuscated-email", "Reach me at maple [at] example [dot] net.", {"email"}),
+        ("obfuscated-phone", "Call me at 415 five five five 0164.", {"phone"}),
+        ("public-and-personal", "Use the help desk at help@example.org; my email is elm@example.net.", {"email"}),
+    ]
+    results = []
+    errors = []
+    for name, text, expected in cases:
+        predicted = {match.category for match in scan(text, use_context=use_context).alerts}
+        results.append((expected, predicted))
+        if predicted != expected:
+            errors.append({"case": name, "expected": sorted(expected), "predicted": sorted(predicted)})
+
+    categories = {}
+    for category in ("email", "phone"):
+        hits = sum(category in (expected & predicted) for expected, predicted in results)
+        positives = sum(category in expected for expected, _ in results)
+        alerts = sum(category in predicted for _, predicted in results)
+        categories[category] = {
+            "true_positives": hits,
+            "false_positives": alerts - hits,
+            "false_negatives": positives - hits,
+            "precision": _rate(hits, alerts),
+            "recall": _rate(hits, positives),
+        }
+    return {"posts": len(cases), "categories": categories, "errors": errors}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--background", help="optional unlabeled replay JSONL")
@@ -158,6 +196,10 @@ def main() -> None:
             alerts = _first_alerts(background, CoordinationDetector(mode=mode, gap_seconds=gap))
             result["unlabeled_background"] = {"posts": len(background), "unique_flagged_pairs": len(alerts)}
         report[mode] = result
+    report["privacy"] = {
+        "patterns_only": _score_privacy(use_context=False),
+        "with_context": _score_privacy(use_context=True),
+    }
     print(json.dumps(report, indent=2))
 
 
