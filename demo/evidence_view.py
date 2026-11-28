@@ -365,16 +365,38 @@ class EvidenceView:
         note.bind("<Configure>", lambda event: note.configure(wraplength=event.width))
 
 
+def open_evidence_view(window: tk.Tk | tk.Toplevel, cases: list[EvidenceCase], *, explore: bool = False) -> None:
+    if not explore:
+        activity = None
+        for case in cases:
+            if case.activity is not None:
+                counts = case.activity.linked_identified
+                midpoint = len(counts) // 2
+                if any(counts[:midpoint]) and any(counts[midpoint:]):
+                    activity = case
+                    break
+        historical = next((case for case in cases if case.name == "Historical case" and len(case.comparisons) == 2
+                           and case.metrics.get("Live rule pairs") == 0
+                           and all(row.kind == "Rare shared link" and row.gap_seconds > 5 for row in case.comparisons)), None)
+        if activity and historical:
+            from .guided_evidence import GuidedEvidence
+
+            GuidedEvidence(window, activity, historical)
+            return
+    EvidenceView(window, cases)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("evidence", type=Path, help="aliased archive evidence exported by demo.prepare_evidence")
+    parser.add_argument("--explore", action="store_true", help="open the full archive explorer")
     args = parser.parse_args()
     try:
         cases = load_cases(args.evidence)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
     window = tk.Tk()
-    EvidenceView(window, cases)
+    open_evidence_view(window, cases, explore=args.explore)
     window.mainloop()
 
 
