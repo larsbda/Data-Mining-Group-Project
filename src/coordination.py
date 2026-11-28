@@ -3,6 +3,7 @@
 import argparse
 import json
 from collections import defaultdict, deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -110,7 +111,7 @@ class CoordinationDetector:
         return edges
 
 
-def connected_groups(edges: dict[Pair, tuple[Match, ...]]) -> list[list[str]]:
+def connected_groups(edges: Iterable[Pair]) -> list[list[str]]:
     neighbors: dict[str, set[str]] = defaultdict(set)
     for a, b in edges:
         neighbors[a].add(b)

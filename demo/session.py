@@ -1,12 +1,14 @@
 """Detector state for one showcase replay."""
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import KeysView
 from dataclasses import dataclass
 
 from src.coordination import CoordinationDetector, Match, Pair
 from src.privacy import PrivacyScan, scan
 from src.stream import Post, replay
+
+from .story_network import StoryNetwork
 
 
 @dataclass(frozen=True)
@@ -26,8 +28,10 @@ class ReplaySession:
         self.coordination = CoordinationDetector()
         self.timing_pairs: set[Pair] = set()
         self.link_pairs: set[Pair] = set()
+        self.stories = StoryNetwork()
         self.disclosures = 0
         self.communities_by_author: dict[str, set[str]] = defaultdict(set)
+        self.community_post_counts: dict[str, Counter[str]] = defaultdict(Counter)
         self.recent_authors: deque[str] = deque(maxlen=20)
 
     @property
@@ -63,7 +67,9 @@ class ReplaySession:
         privacy = scan(post.text)
         self.timing_pairs.update(self.timing.update(post))
         self.link_pairs.update(edges)
+        self.stories.add(post)
         self.disclosures += len(privacy.alerts)
         self.communities_by_author[post.author_id].add(post.subreddit)
+        self.community_post_counts[post.author_id][post.subreddit] += 1
         self.recent_authors.appendleft(post.author_id)
         return ReplayFrame(post, privacy, edges)
