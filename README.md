@@ -67,7 +67,7 @@ For detector integration, use `from src.stream import load_posts, replay` and it
 python -m demo.showcase
 ```
 
-The desktop window uses Tkinter and the bundled synthetic fixtures. Choose **Viral burst** or **Repeated coordination**, then play at 5× speed or step through one post at a time. The counters show distinct pairs flagged so far by each method. The graph shows current repeated-link edges. Select an edge or its table row to inspect the matching links and UTC timestamps. The privacy panel keeps the latest masked disclosure visible. Reset clears the feed, alerts, and detector state.
+The Tkinter demo runs the bundled viral-burst and repeated-coordination fixtures at 10x event speed. Use the scenario selector and the Play button, which becomes Pause during playback and Replay after the final post. Select a bright edge to pause and inspect the most recent matching links and times. A detected privacy disclosure appears below the feed with its contact details masked.
 
 ### Run the larger archive showcase
 
@@ -75,7 +75,7 @@ The desktop window uses Tkinter and the bundled synthetic fixtures. Choose **Vir
 python -m demo.showcase --fixture data/interim/showcase-archive.jsonl
 ```
 
-The tested replay uses 1,230 archived submissions from r/technology and r/technews, sampled in bounded windows in May 2024, with 22 labeled synthetic events. The display batches archive events and shows simulated time. **All accounts** adds one fixed dot per account as it appears. **Subreddits** groups accounts by where they have posted during the replay. An account moves to the middle once it has posted in both communities. Dashed edges mark repeated-link alerts with matching posts in different subreddits. **Clusters** gives the detector's connected groups more room and labels their accounts. Click an edge to inspect its story labels and posting gaps. The replay plays planted events individually and pauses at the planted privacy alert. Playback compression changes the pacing on screen while the detectors still see the original event gaps.
+The tested replay uses 1,230 archived submissions from r/technology and r/technews, sampled in bounded windows in May 2024, with 22 labeled synthetic events. Each arriving account adds a node. The graph groups accounts by subreddit activity, with accounts seen in both communities shown in the middle. For each shared URL, faint edges connect later authors to the first observed author. Bright edges show active repeated-link alerts, with a separate color for each connected alert cluster. Dashed alert edges have cross-subreddit evidence. The replay batches background posts, plays the planted events individually, and pauses at the planted privacy alert. Playback speed preserves the event timestamps used by the detectors.
 
 To prepare another replay, save Arctic Shift responses as in the next section and pass one `--posts` for each response in the same import. The importer shares one alias map across sources. For example:
 
@@ -89,11 +89,25 @@ The exporter replaces archive text, IDs, account names, URLs, and absolute dates
 
 The detector flagged no repeated-link account pairs on the unmodified 1,230-submission archive sample at the demo settings (five-second gap, 60-second window). Two exploratory settings, 30 seconds with a 10-minute window and two minutes with a one-hour window, also produced zero pairs. The archive is unlabeled, so those results document the rule's behavior on this sample. The demo's highlighted groups are planted.
 
+### Compare four subreddits in one replay
+
+```sh
+python -m demo.showcase --fixture data/interim/showcase-four-subreddits.jsonl
+```
+
+The July 5–9, 2024 replay uses 1,496 archived posts from r/news, r/worldnews, r/technology, and r/technews, with a cap of 100 submissions per subreddit per UTC day. Each account sits in the subreddit where it has posted most often so far. An edge identifies accounts that posted the same normalized URL. Colored shared-story groups are connected components containing at least two distinct shared URLs. The strongest-overlap summary divides the number of shared URLs by the number of distinct URLs in either subreddit.
+
+The replay contains 724 accounts and three shared-story groups, all spanning multiple subreddits. The live detector flagged zero pairs. The largest observed URL overlap was r/technews and r/technology, with 29 shared URLs out of 459 distinct URLs across the two. The groups describe sharing patterns in this capped sample. They can form through independent reposting of the same news.
+
+To rebuild the replay, save the five daily Arctic Shift responses per subreddit, pass all responses to one `src.import_arctic` run, then export that normalized file using `demo.prepare_replay --archive-only --show-subreddits`.
+
 ### Explore real archive evidence
 
 ```sh
 python -m demo.evidence_view data/interim/showcase-evidence.json
 ```
+
+The guided walkthrough opens on the cross-link case. Reveal the source community's share, then compare the historical pair's posting gaps with the live threshold. Append `--explore` to open the full tabbed archive explorer. Exports without the two walkthrough cases open directly in the explorer.
 
 The **Historical case** compares both shared-link gaps from the real reviewed pair against the live detector's five-second cutoff. **Documented cross-post** shows a single account's seven observed subreddit destinations and lets you inspect matched posts, including the r/news and r/worldnews comparison. **News archive** explores a separate July 5–6, 2024 pilot. Four capped Arctic Shift requests produced 395 usable submissions, seven shared URLs, and 11 accounts active in both communities. Three shared stories involved distinct accounts. The timing-only detector flagged ten pairs, and the repeated-link detector flagged zero.
 
@@ -192,6 +206,27 @@ python -m src.review_coordination data/interim/ira-mixed-titled.jsonl --cohort d
 The offline review ranks pairs using evidence within a 14-day window. A rare link appears under at most five accounts in the input. Text matching compares adjacent word pairs after stripping URLs and requires at least six words and 0.8 Jaccard similarity. At least one shared word pair must appear under at most 15 accounts. A candidate needs multiple matching post pairs, supported by two distinct rare links, two text matches on separate posts, or a rare-link match plus a separate text match. Use the report's post references, time gaps, and matching signals for human review.
 
 Use `--links-only` to run the exact-link screen over the same window without text similarity.
+
+### Compare ranked candidates with a shuffle baseline
+
+```sh
+python -m src.calibrate_coordination data/interim/ira-mixed-titled.jsonl --cohort data/interim/ira-cohort.jsonl
+```
+
+The offline screen ranks rare-link and independent text matches ahead of shared-domain evidence. A domain can corroborate a link or text candidate when its window contains the candidate's matching posts and each account contributed an article beyond the candidate's exact shared links. Domain-only pairs remain leads for review.
+
+The baseline shuffles account assignments within each subreddit and UTC day while preserving the timestamps, content, and each account's posting count in that block. The full search runs on every shuffle. Each real pair is compared with the strongest pair in every shuffle so the comparison accounts for searching many pairs. The report includes how many posts could be shuffled. Its flag uses a 5% cutoff under the shuffle model and measures unusual behavior relative to that model.
+
+In 199 shuffles, the strongest pair in the 947-post historical sample was matched or exceeded 91 times. Only 361 posts could be shuffled. The news pilot's domain-only pair was matched or exceeded 23 times. In the second historical sample, one domain-only lead was exceeded or matched once. The two accounts shared four different articles from one domain, and neither account was in the recovered cohort. These outcomes are exploratory and provide limited evidence about manipulation.
+
+To replay the second archive without planted events and reveal the calibrated lead in the graph:
+
+```sh
+python -m demo.prepare_lead data/interim/secondary-mixed.jsonl --output data/interim/showcase-real-lead.jsonl
+python -m demo.showcase --fixture data/interim/showcase-real-lead.jsonl
+```
+
+Keep the generated `.lead.json` beside the `.jsonl` replay. At the end, the amber edge links the two review candidates and the evidence panel shows their aliased stories and the shuffle result. The active streaming-alert count is shown separately.
 
 To build a titled replay, use the Arctic Shift [post lookup endpoint](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#id-lookup) with the post IDs from the mixed replay and request `id,author,created_utc,subreddit,url,title`. Save the batches and pass them to `src.import_arctic` together. The original cohort replay supplies the optional account labels through stable post IDs.
 
