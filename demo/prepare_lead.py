@@ -14,27 +14,55 @@ from .prepare_replay import prepare, save_original_urls, save_post_previews
 
 
 @dataclass(frozen=True)
+class ShuffleSummary:
+    equal_or_stronger: int
+    trials: int
+    shufflable_posts: int | None = None
+
+    @property
+    def unusual(self) -> bool:
+        return (self.equal_or_stronger + 1) / (self.trials + 1) <= 0.05
+
+    @classmethod
+    def from_report(cls, report: dict, row: dict) -> "ShuffleSummary":
+        return cls(row["shuffles_with_an_equal_or_stronger_pair"], report["trials"], report["posts_in_shufflable_blocks"])
+
+    def validate(self, total_posts: int) -> None:
+        count, trials, coverage = self.equal_or_stronger, self.trials, self.shufflable_posts
+        if type(trials) is not int or type(count) is not int or trials < 1 or not 0 <= count <= trials:
+            raise ValueError("archive lead has invalid shuffle counts")
+        if coverage is not None and (type(coverage) is not int or not 0 <= coverage <= total_posts):
+            raise ValueError("archive lead has invalid shuffle coverage")
+
+
+@dataclass(frozen=True)
 class ArchiveLead:
     pair: Pair
     articles: tuple[tuple[str, ...], tuple[str, ...]]
-    comparisons: int
-    trials: int
+    subreddit_day: ShuffleSummary
+    publisher_matched: ShuffleSummary | None = None
 
     @classmethod
     def load(cls, path: Path, posts: list[Post]) -> "ArchiveLead":
         data = json.loads(path.read_text(encoding="utf-8"))
         pair = tuple(data["pair"])
         articles = tuple(tuple(stories) for stories in data["articles"])
-        comparisons, trials = data["comparisons"], data["trials"]
         if len(pair) != 2 or len(set(pair)) != 2 or len(articles) != 2 or any(len(stories) < 2 for stories in articles):
             raise ValueError("archive lead requires two distinct accounts with two articles each")
-        if type(trials) is not int or type(comparisons) is not int or not 0 <= comparisons <= trials or trials < 1:
-            raise ValueError("archive lead has invalid shuffle counts")
+        if "subreddit_day" in data:
+            subreddit_day = ShuffleSummary(**data["subreddit_day"])
+        else:
+            subreddit_day = ShuffleSummary(data["comparisons"], data["trials"])
+        subreddit_day.validate(len(posts))
+        publisher_data = data.get("publisher_matched")
+        publisher_matched = ShuffleSummary(**publisher_data) if publisher_data is not None else None
+        if publisher_matched is not None:
+            publisher_matched.validate(len(posts))
         for author, stories in zip(pair, articles):
             urls = {url for post in posts if post.author_id == author for url in post.urls}
             if any(f"https://story.example/archive/{story}" not in urls for story in stories):
                 raise ValueError("archive lead does not match the selected replay")
-        return cls(pair, articles, comparisons, trials)
+        return cls(pair, articles, subreddit_day, publisher_matched)
 
 
 def prepare_lead(posts: list[Post]) -> tuple[list[Post], ArchiveLead]:
@@ -45,6 +73,8 @@ def prepare_lead(posts: list[Post]) -> tuple[list[Post], ArchiveLead]:
     match = next((item for item in rare_domain_sharing(posts) if item.accounts in candidates), None)
     if match is None:
         raise ValueError("no domain-only lead passed the shuffle baseline in this archive")
+    matched_report = compare_with_shuffles(posts, match_publishers=True)
+    matched_row = next(row for row in matched_report["candidates"] if tuple(row["pair"]) == match.accounts)
 
     prepared = prepare(posts, [], show_subreddits=True)
     aliases = {}
@@ -53,12 +83,12 @@ def prepare_lead(posts: list[Post]) -> tuple[list[Post], ArchiveLead]:
         aliases[original.author_id] = display.author_id
         keys = dict.fromkeys(key for url in original.urls if (key := normalize_url(url)) is not None)
         story_labels.update((key, url.rsplit("/", 1)[-1]) for key, url in zip(keys, display.urls))
-    row = candidates[match.accounts]
     a, b = match.accounts
     first, second = match.articles_by_account
     lead = ArchiveLead((aliases[a], aliases[b]),
                        (tuple(story_labels[key] for key in first), tuple(story_labels[key] for key in second)),
-                       row["shuffles_with_an_equal_or_stronger_pair"], report["trials"])
+                       ShuffleSummary.from_report(report, candidates[match.accounts]),
+                       ShuffleSummary.from_report(matched_report, matched_row))
     return prepared, lead
 
 

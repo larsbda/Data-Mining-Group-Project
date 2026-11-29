@@ -182,7 +182,10 @@ class Showcase:
         evidence = ttk.Label(graph_panel, textvariable=self.evidence, style="Panel.TLabel", anchor="nw", justify="left")
         evidence.pack(fill="x")
         evidence.bind("<Configure>", lambda event: evidence.configure(wraplength=event.width))
-        self.inspect_button = ttk.Button(graph_panel, text="Inspect posts", command=self.inspect_posts)
+        actions = ttk.Frame(graph_panel, style="Panel.TFrame")
+        actions.pack(fill="x")
+        self.inspect_button = ttk.Button(actions, text="Inspect posts", command=self.inspect_posts)
+        self.publisher_button = ttk.Button(actions, text="Reveal publisher control", command=self.reveal_publisher_control)
 
     def next_scenario(self) -> None:
         options = tuple(self.scenarios)
@@ -207,6 +210,7 @@ class Showcase:
         posts = load_posts(fixture)
         sidecar = fixture.with_suffix(".lead.json")
         self.lead = ArchiveLead.load(sidecar, posts) if sidecar.is_file() else None
+        self.publisher_control_revealed = False
         audit = fixture.with_suffix(".privacy.json")
         if self.scenario.get() == "Real privacy audit" and not audit.is_file():
             raise ValueError("the real privacy replay requires its .privacy.json sidecar")
@@ -376,15 +380,23 @@ class Showcase:
             preview = f"{finding.decision}\n\n{preview}"
         show_redacted_post(self.root, preview)
 
+    def reveal_publisher_control(self) -> None:
+        self.publisher_control_revealed = True
+        self._refresh_graph()
+
     def _show_evidence(self) -> None:
         lead = self.lead
         lead_selected = lead is not None and self.session.finished and self.selected_pair == lead.pair
         matches = self.edges.get(self.selected_pair, ())
         stories = self.session.stories.pair_posts.get(self.selected_pair, {})
         if self.findings is None and (lead_selected or matches or stories):
-            self.inspect_button.pack(anchor="w", pady=(5, 0))
+            self.inspect_button.pack(side="left", padx=(0, 5), pady=(5, 0))
         else:
             self.inspect_button.pack_forget()
+        if lead_selected and lead.publisher_matched is not None and not self.publisher_control_revealed:
+            self.publisher_button.pack(side="left", pady=(5, 0))
+        else:
+            self.publisher_button.pack_forget()
         if self.findings is not None:
             self.evidence.set("Click a timeline mark or double-click a stream row to read the redacted post.")
             return
@@ -398,7 +410,22 @@ class Showcase:
             gap = min(abs((a.timestamp - b.timestamp).total_seconds())
                       for a in self.lead_posts[0] for b in self.lead_posts[1])
             lines.append(f"Closest gap between different articles: {duration(gap)}")
-            lines.append(f"Equal or stronger pair in {lead.comparisons}/{lead.trials} shuffles · {len(self.session.link_pairs)} live alert pairs")
+            controls = [("Subreddit + day", lead.subreddit_day)]
+            matched = lead.publisher_matched if self.publisher_control_revealed else None
+            if matched is not None:
+                controls.append(("Subreddit + day + publisher mix", matched))
+            total = len(self.session.posts)
+            for label, result in controls:
+                line = f"{label} · {result.equal_or_stronger}/{result.trials} shuffles matched or exceeded the lead"
+                if result.shufflable_posts is not None:
+                    line += f" · {result.shufflable_posts}/{total} posts shufflable"
+                lines.append(line)
+            if matched is not None:
+                lines.append("Lead remains unusual under both controls." if matched.unusual
+                             else "Lead falls within the publisher-matched baseline.")
+            elif lead.publisher_matched is not None:
+                lines.append("Would this lead stay unusual if we preserve each account’s publisher mix?")
+            lines.append(f"{len(self.session.link_pairs)} live alert pairs")
             self.evidence.set("\n".join(lines))
             return
         if not matches:
@@ -614,12 +641,13 @@ class Showcase:
         if self.lead and self.session.finished:
             a, b = self.lead.pair
             first, second = position(a), position(b)
-            # An amber edge is a completed archive result, separate from active streaming alerts.
-            edge = self.graph.create_line(*first, *second, fill=LEAD_COLOR, width=4, activewidth=7, tags="overlay")
+            matched = self.lead.publisher_matched if self.publisher_control_revealed else None
+            color = MUTED if matched is not None and not matched.unusual else LEAD_COLOR
+            edge = self.graph.create_line(*first, *second, fill=color, width=4, activewidth=7, tags="overlay")
             self.graph_edges[edge] = self.lead.pair
             for author, (x, y) in ((a, first), (b, second)):
-                self.graph.create_oval(x - 6, y - 6, x + 6, y + 6, fill=LEAD_COLOR, outline=PANEL, tags="overlay")
-                self.graph.create_text(x, y + 15, text=author, fill=LEAD_COLOR, tags="overlay")
+                self.graph.create_oval(x - 6, y - 6, x + 6, y + 6, fill=color, outline=PANEL, tags="overlay")
+                self.graph.create_text(x, y + 15, text=author, fill=color, tags="overlay")
 
     @staticmethod
     def _lane_bounds(lane: int, width: int) -> tuple[float, float]:
@@ -669,7 +697,7 @@ class Showcase:
         story_groups = self.session.stories.multi_story_groups()
         legend = f"{seen:,} accounts · {len(story_groups)} shared-story groups · {groups} alert clusters"
         if self.lead and self.session.finished:
-            legend = f"{seen:,} accounts · Amber: archive review lead"
+            legend = f"{seen:,} accounts · Archive review lead"
         self.graph_legend.set(legend)
         if not seen:
             canvas.create_text(width / 2, height / 2, text="Play to watch accounts arrive", fill=MUTED, tags="overlay")

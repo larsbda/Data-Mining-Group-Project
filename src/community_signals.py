@@ -100,7 +100,8 @@ def repeated_co_comments(comments: list[Comment], *, gap_seconds: int = 300) -> 
     }
 
 
-def _external_story(url: str) -> tuple[str, str] | None:
+def external_story(url: str) -> tuple[str, str] | None:
+    """Return an external article's publisher and normalized URL."""
     key = normalize_url(url)
     if key is None:
         return None
@@ -121,7 +122,7 @@ def rare_domain_sharing(posts: list[Post], *, window_days: int = 14, max_authors
     hosts: dict[str, list[tuple[datetime, str, str]]] = defaultdict(list)
     for post in replay(posts):
         for url in post.urls:
-            story = _external_story(url)
+            story = external_story(url)
             if story is not None:
                 host, key = story
                 hosts[host].append((post.timestamp, post.author_id, key))

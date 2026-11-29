@@ -229,7 +229,7 @@ python -m src.calibrate_coordination data/interim/ira-mixed-titled.jsonl --cohor
 
 The offline screen ranks rare-link and independent text matches ahead of shared-domain evidence. A domain can corroborate a link or text candidate when its window contains the candidate's matching posts and each account contributed an article beyond the candidate's exact shared links. Domain-only pairs remain leads for review.
 
-The baseline shuffles account assignments within each subreddit and UTC day while preserving the timestamps, content, and each account's posting count in that block. The full search runs on every shuffle. Each real pair is compared with the strongest pair in every shuffle so the comparison accounts for searching many pairs. The report includes how many posts could be shuffled. Its flag uses a 5% cutoff under the shuffle model and measures unusual behavior relative to that model.
+The baseline shuffles account assignments within each subreddit and UTC day while preserving the timestamps, content, and each account's posting count in that block. Add `--match-publishers` to stratify by the set of external publishers in each post as well. This preserves how often each account posts from those publishers within each subreddit and day. The full search runs on every shuffle and compares each observed pair with the strongest shuffled pair. The report gives shuffle coverage and uses a 5% cutoff under the chosen control.
 
 In 199 shuffles, the strongest pair in the 947-post historical sample was matched or exceeded 91 times. Only 361 posts could be shuffled. The news pilot's domain-only pair was matched or exceeded 23 times. In the second historical sample, one domain-only lead was exceeded or matched once. The two accounts shared four different articles from one domain, and neither account was in the recovered cohort. These outcomes are exploratory and provide limited evidence about manipulation.
 
@@ -239,7 +239,17 @@ Prepare the archive lead for the default playlist with this command.
 python -m demo.prepare_lead data/interim/secondary-mixed.jsonl --save-original-urls --save-post-previews --output data/interim/showcase-real-lead.jsonl
 ```
 
-Keep the generated `.lead.json` beside the `.jsonl` replay. At the end, the amber edge links the two review candidates and the evidence panel shows their aliased stories and the shuffle result. The active streaming-alert count is shown separately.
+Keep the generated `.lead.json` beside the `.jsonl` replay. At the end, the amber edge links the two review candidates. Select **Reveal publisher control** to compare both shuffle results for the same posts. The subreddit-and-day shuffle matched or exceeded the lead in **1/199** trials with **229/230** posts in shufflable blocks. Matching publisher mix as well raised that count to **199/199** with **156/230** posts shufflable. The lead's score comes entirely from publisher overlap, which the second control preserves by construction. The reveal shows how much the original finding depends on the baseline. Re-export older `.lead.json` files to enable the reveal.
+
+### Try the time-weighted archive prototype
+
+```sh
+python -m src.calibrate_coordination data/interim/ira-mixed-titled.jsonl --cohort data/interim/ira-cohort.jsonl --match-publishers --decay-seconds 86400
+```
+
+This offline experiment ranks pairs that share at least two distinct articles in the supplied archive. Each article contributes `exp(-closest_gap / decay_seconds) / (distinct_authors - 1)` once per pair. The closest posting gap rewards temporal alignment, and the author count downweights popular links. The example uses a fixed one-day decay and compares each score against the maximum score of every publisher-matched shuffle. The prototype uses complete archive counts. The live rule continues to use only posts seen so far. The scoring is inspired by time-aware collaboration weights in recent coordination research. [Iannucci et al., temporal coordination](https://arxiv.org/abs/2512.19677)
+
+At that decay scale, the 947-post historical sample yielded one repeated-article pair. All 199 publisher-matched shuffles produced an equal or higher score. The 1,496-post sharing map contained 50 articles posted by multiple accounts, with zero pairs sharing two distinct articles. The 230-post archive lead also had zero pairs meeting that support requirement.
 
 To build a titled replay, use the Arctic Shift [post lookup endpoint](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#id-lookup) with the post IDs from the mixed replay and request `id,author,created_utc,subreddit,url,title`. Save the batches and pass them to `src.import_arctic` together. The original cohort replay supplies the optional account labels through stable post IDs.
 

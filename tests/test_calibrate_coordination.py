@@ -1,8 +1,15 @@
+import json
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from math import exp
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from src.calibrate_coordination import compare_with_shuffles, rank_pairs
+from demo.prepare_lead import ArchiveLead
+from src.calibrate_coordination import compare_temporal_sharing, compare_with_shuffles, rank_pairs
 from src.stream import Post
+from src.temporal_coordination import rank_temporal_pairs
 
 
 def _archive(labels: list[tuple[str, int, str]]) -> list[Post]:
@@ -30,3 +37,45 @@ class CalibrationTests(unittest.TestCase):
         candidate, = report["candidates"]
         self.assertEqual(candidate["shuffles_with_an_equal_or_stronger_pair"], 4)
         self.assertFalse(candidate["unusual_under_shuffle_baseline"])
+
+    def test_publisher_control_shuffles_only_within_the_same_publisher_mix(self):
+        posts = _archive([("a", 0, "one"), ("b", 0, "two"), ("a", 0, "three"), ("b", 0, "four"),
+                          ("c", 0, "elsewhere"), ("d", 0, "elsewhere")])
+        posts[-2] = replace(posts[-2], urls=("https://other.example/archive", *posts[-2].urls))
+        posts[-1] = replace(posts[-1], urls=("https://independent.example/archive",))
+        ordinary = compare_with_shuffles(posts, trials=8)
+        matched = compare_with_shuffles(posts, trials=8, match_publishers=True)
+        self.assertEqual(ordinary["posts_in_shufflable_blocks"], 6)
+        self.assertEqual(matched["posts_in_shufflable_blocks"], 4)
+        candidate, = matched["candidates"]
+        self.assertEqual(candidate["shuffles_with_an_equal_or_stronger_pair"], 8)
+
+    def test_temporal_score_uses_one_closest_gap_per_article_and_downweights_popular_articles(self):
+        posts = _archive([("a", 0, "one"), ("a", 0, "one"), ("b", 0, "one"), ("c", 0, "one"),
+                          ("a", 0, "two"), ("b", 0, "two")])
+        candidate, = rank_temporal_pairs(posts, decay_seconds=10)
+        self.assertEqual((candidate.pair, candidate.shared_articles), (("a", "b"), 2))
+        self.assertAlmostEqual(candidate.score, exp(-1 / 10) / 2 + exp(-1 / 10))
+
+    def test_temporal_calibration_compares_against_the_shuffled_maximum(self):
+        posts = _archive([("a", 0, "one"), ("b", 1, "one"), ("a", 2, "two"), ("b", 3, "two")])
+        report = compare_temporal_sharing(posts, decay_seconds=86400, trials=5, match_publishers=True)
+        candidate, = report["candidates"]
+        self.assertEqual(candidate["shuffles_with_an_equal_or_stronger_pair"], 5)
+        self.assertEqual(candidate["empirical_p_against_shuffled_maximum"], 1)
+
+    def test_lead_loader_supports_legacy_counts_and_checks_matched_coverage(self):
+        posts = _archive([("a", 0, "0001"), ("a", 0, "0002"), ("b", 0, "0003"), ("b", 0, "0004")])
+        posts = [replace(post, urls=(post.urls[0].replace("example.org/", "story.example/archive/"),)) for post in posts]
+        data = {"pair": ["a", "b"], "articles": [["0001", "0002"], ["0003", "0004"]], "comparisons": 1, "trials": 199}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "replay.lead.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            legacy = ArchiveLead.load(path, posts)
+            self.assertEqual(legacy.subreddit_day.equal_or_stronger, 1)
+            self.assertIsNone(legacy.publisher_matched)
+
+            data["publisher_matched"] = {"equal_or_stronger": 199, "trials": 199, "shufflable_posts": 5}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid shuffle coverage"):
+                ArchiveLead.load(path, posts)
