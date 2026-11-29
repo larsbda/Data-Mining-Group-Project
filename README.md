@@ -69,6 +69,24 @@ python -m demo.showcase
 
 The Tkinter demo runs the bundled viral-burst and repeated-coordination fixtures at 10x event speed. Use the scenario selector and the Play button, which becomes Pause during playback and Replay after the final post. Select a bright edge to pause and inspect the most recent matching links and times. A detected privacy disclosure appears below the feed with its contact details masked.
 
+### Run the full showcase playlist
+
+```sh
+python -m demo.showcase --playlist
+```
+
+Use **Next demo** to move from the four-subreddit sharing map to the archive lead, the synthetic live alert and redaction, and the real privacy audit. Keep `showcase-four-subreddits.jsonl`, `showcase-real-lead.jsonl`, `showcase-real-lead.lead.json`, `showcase-privacy.jsonl`, and `showcase-privacy.privacy.json` in `data/interim/` on the showcase laptop. Play each scenario when ready.
+
+Click a link-sharing edge, then **Inspect posts** to compare the two accounts’ posts side by side. The selector shows the story and time between posts. For a historical sharing edge this is the closest observed pair for each story. For an active alert it includes the pairs that triggered the alert. The archive lead shows each account’s posts about different articles from the same publisher. The evidence panel shows the nearest cross-article gap.
+
+Generate a local `.posts.json` alongside each archive replay with `--save-post-previews` on `demo.prepare_replay` or `demo.prepare_lead` to include original post text with recognized identifiers masked. Add `--save-original-urls` to export the `.urls.json` lookup, then launch the showcase with `--original-urls` to show the observed URLs in the inspector. Keep both sidecars local. The timing, text, and links help reviewers decide whether an edge warrants a closer look.
+
+The real privacy audit screened 1,060 archived submissions from r/techsupport, r/sysadmin, and r/learnprogramming, sampled July 5–8, 2024 with up to 100 submissions per community per day. It raised possible-disclosure flags in five posts. Click a timeline mark or double-click a stream row to read the redacted title and body. The replay keeps the surrounding text, aliases account names, and masks recognized emails, phone numbers, web links, Reddit handles, and IPv4-shaped strings. Automated masking can miss sensitive details such as names and street addresses. Keep the replay local and review the posts you plan to project. To rebuild it, import saved Arctic Shift submissions responses with `title` and `selftext`, then run the audit export.
+
+```sh
+python -m demo.privacy_audit data/interim/privacy-archive.jsonl --output data/interim/showcase-privacy.jsonl
+```
+
 ### Run the larger archive showcase
 
 ```sh

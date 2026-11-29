@@ -1,6 +1,7 @@
 """Offline showcase for synthetic and prepared archive replays."""
 
 import argparse
+import json
 import math
 import time
 import tkinter as tk
@@ -9,12 +10,14 @@ from pathlib import Path
 from tkinter import ttk
 
 from src.coordination import Match, Pair, connected_groups
-from src.stream import load_posts
+from src.stream import Post, load_posts
 
-from .evidence_view import open_evidence_view
+from .evidence_view import duration, open_evidence_view
+from .post_inspector import PostComparison, show_comparisons, show_redacted_post
 from .prepare_evidence import EvidenceCase, load_cases
 from .prepare_lead import ArchiveLead
 from .prepare_replay import FIXTURES, is_planted
+from .privacy_audit import Finding, load_findings
 from .session import ReplayFrame, ReplaySession
 
 
@@ -40,15 +43,32 @@ RECENT_DOT = "#a1c5ef"
 
 
 class Showcase:
-    def __init__(self, root: tk.Tk, fixture: Path | None = None, evidence: list[EvidenceCase] | None = None) -> None:
+    def __init__(self, root: tk.Tk, fixture: Path | None = None, evidence: list[EvidenceCase] | None = None,
+                 *, playlist: bool = False, original_urls: bool = False) -> None:
         self.root = root
         self.evidence_cases = evidence
         self.evidence_window: tk.Toplevel | None = None
         self.scenarios = SCENARIOS.copy()
+        self.playlist = playlist
+        self.original_urls = original_urls
         initial_scenario = "Viral burst"
         if fixture is not None:
             initial_scenario = "Archive showcase"
             self.scenarios[initial_scenario] = fixture
+        if playlist:
+            interim = FIXTURES.parent.parent / "data" / "interim"
+            self.scenarios = {
+                "Real sharing map": interim / "showcase-four-subreddits.jsonl",
+                "Real archive lead": interim / "showcase-real-lead.jsonl",
+                "Live alert + redaction": SCENARIOS["Repeated coordination"],
+                "Real privacy audit": interim / "showcase-privacy.jsonl",
+            }
+            required = [*self.scenarios.values(), self.scenarios["Real archive lead"].with_suffix(".lead.json"),
+                        self.scenarios["Real privacy audit"].with_suffix(".privacy.json")]
+            missing = [path.name for path in required if not path.is_file()]
+            if missing:
+                raise ValueError(f"playlist files missing: {', '.join(missing)}")
+            initial_scenario = next(iter(self.scenarios))
         self.scenario = tk.StringVar(value=initial_scenario)
         self.status = tk.StringVar()
         self.privacy_status = tk.StringVar()
@@ -111,6 +131,8 @@ class Showcase:
         choice.bind("<<ComboboxSelected>>", self.reset)
         self.play_button = ttk.Button(controls, text="Play", command=self.toggle_play)
         self.play_button.pack(side="left", padx=(0, 5))
+        if self.playlist:
+            ttk.Button(controls, text="Next demo", command=self.next_scenario).pack(side="left", padx=(0, 5))
         if self.evidence_cases:
             ttk.Button(controls, text="Archive evidence", command=self.open_evidence).pack(side="left", padx=(5, 0))
         ttk.Label(controls, textvariable=self.status, style="Muted.TLabel").pack(side="right")
@@ -139,6 +161,7 @@ class Showcase:
         self.feed.configure(yscrollcommand=scrollbar.set)
         self.feed.tag_configure("disclosure", foreground=ACCENT)
         self.feed.tag_configure("planted", foreground="#f4bb73")
+        self.feed.bind("<Double-1>", self._inspect_audit_row)
 
         privacy = ttk.Label(feed_panel, textvariable=self.privacy_status, style="Panel.TLabel", anchor="nw", justify="left")
         privacy.pack(fill="x", pady=(8, 0))
@@ -146,7 +169,8 @@ class Showcase:
 
         graph_panel = ttk.Frame(body, padding=14, style="Panel.TFrame")
         graph_panel.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
-        ttk.Label(graph_panel, text="Account graph", style="PanelTitle.TLabel").pack(anchor="w")
+        self.panel_title = ttk.Label(graph_panel, text="Account graph", style="PanelTitle.TLabel")
+        self.panel_title.pack(anchor="w")
         self.graph = tk.Canvas(graph_panel, background=PANEL, highlightthickness=0, height=130)
         self.graph.pack(fill="both", expand=True)
         self.graph.bind("<Configure>", self._draw_graph)
@@ -156,6 +180,12 @@ class Showcase:
         evidence = ttk.Label(graph_panel, textvariable=self.evidence, style="Panel.TLabel", anchor="nw", justify="left")
         evidence.pack(fill="x")
         evidence.bind("<Configure>", lambda event: evidence.configure(wraplength=event.width))
+        self.inspect_button = ttk.Button(graph_panel, text="Inspect posts", command=self.inspect_posts)
+
+    def next_scenario(self) -> None:
+        options = tuple(self.scenarios)
+        self.scenario.set(options[(options.index(self.scenario.get()) + 1) % len(options)])
+        self.reset()
 
     def open_evidence(self) -> None:
         if not self.evidence_cases:
@@ -175,7 +205,20 @@ class Showcase:
         posts = load_posts(fixture)
         sidecar = fixture.with_suffix(".lead.json")
         self.lead = ArchiveLead.load(sidecar, posts) if sidecar.is_file() else None
+        audit = fixture.with_suffix(".privacy.json")
+        if self.scenario.get() == "Real privacy audit" and not audit.is_file():
+            raise ValueError("the real privacy replay requires its .privacy.json sidecar")
+        self.findings: dict[str, Finding] | None = load_findings(audit, posts) if audit.is_file() else None
+        self.privacy_counts: Counter[str] = Counter()
+        self.audit_markers: list[tuple[int, bool]] = []
+        self.audit_items: dict[int, int] = {}
+        self.panel_title.configure(text="Privacy audit" if self.findings is not None else "Account graph")
+        lookup = fixture.with_suffix(".urls.json")
+        self.url_lookup = json.loads(lookup.read_text(encoding="utf-8")) if self.original_urls and lookup.is_file() else {}
+        previews = fixture.with_suffix(".posts.json")
+        self.post_previews = json.loads(previews.read_text(encoding="utf-8")) if previews.is_file() else {}
         self.session = ReplaySession(posts)
+        self.lead_posts = self._find_lead_posts()
         self.archive_mode = len(self.session.posts) > 80
         self.batch_size = max(1, math.ceil(len(self.session.posts) / ARCHIVE_TICKS))
         communities = Counter(post.subreddit for post in self.session.posts if not is_planted(post))
@@ -271,22 +314,39 @@ class Showcase:
         preview = " ".join(frame.privacy.redacted_text.split())
         planted = is_planted(post)
         summary = f"Planted · {preview}" if planted else preview
-        tags = ("disclosure",) if frame.privacy.alerts else ("planted",) if planted else ()
+        finding = self.findings.get(post.post_id) if self.findings is not None else None
+        tags = ("disclosure",) if frame.privacy.alerts or (finding and finding.alerts) else ("planted",) if planted else ()
         timestamp = self._clock(self.session.elapsed_seconds) if self.archive_mode else post.timestamp.strftime("%H:%M:%S")
-        self.feed.insert("", "end", values=(timestamp, post.author_id, summary), tags=tags)
+        self.feed.insert("", "end", iid=str(self.session.position), values=(timestamp, post.author_id, summary), tags=tags)
         if frame.privacy.alerts:
             categories = ", ".join(sorted({alert.category for alert in frame.privacy.alerts}))
             self.privacy_status.set(f"Privacy alert · {post.author_id} · {categories}\n{preview}")
+        if finding:
+            self.privacy_counts["patterns"] += 1
+            self.privacy_counts["alerts" if finding.alerts else "suppressed"] += 1
+            self.privacy_counts.update(finding.categories)
+            self.audit_markers.append((self.session.position, bool(finding.alerts)))
+            self._show_audit_summary(post, finding, "Last contact pattern")
         self.edges = frame.edges
 
+    def _show_audit_summary(self, post: Post, finding: Finding, label: str) -> None:
+        preview = " ".join(post.text.split())
+        if len(preview) > 160:
+            preview = preview[:157].rsplit(" ", 1)[0] + "…"
+        categories = ", ".join(finding.categories)
+        self.privacy_status.set(f"{label} · {post.subreddit} · {categories}\n{preview}")
+
     def _refresh_graph(self) -> None:
-        if self.selected_pair not in self.edges and self.selected_pair not in self.session.stories.pair_urls:
+        if self.selected_pair not in self.edges and self.selected_pair not in self.session.stories.pair_posts:
             self.selected_pair = self.lead.pair if self.lead and self.session.finished else None
         self._show_evidence()
         self._draw_graph()
 
     def _select_edge(self, _event: tk.Event) -> None:
         current = self.graph.find_withtag("current")
+        if self.findings is not None and current and current[0] in self.audit_items:
+            self._inspect_audit_post(self.audit_items[current[0]])
+            return
         pair = self.graph_edges.get(current[0]) if current else None
         if pair is not None:
             self.selected_pair = pair
@@ -294,24 +354,48 @@ class Showcase:
             self._update_controls()
             self._refresh_graph()
 
+    def _inspect_audit_row(self, event: tk.Event) -> None:
+        if self.findings is not None and (row := self.feed.identify_row(event.y)):
+            self._inspect_audit_post(int(row))
+
+    def _inspect_audit_post(self, position: int) -> None:
+        post = self.session.posts[position - 1]
+        self._pause()
+        self._update_controls()
+        if (finding := self.findings.get(post.post_id)) is not None:
+            self._show_audit_summary(post, finding, "Selected contact pattern")
+        show_redacted_post(self.root, self._post_preview(post))
+
     def _show_evidence(self) -> None:
         lead = self.lead
-        if lead and self.session.finished and self.selected_pair == lead.pair:
+        lead_selected = lead is not None and self.session.finished and self.selected_pair == lead.pair
+        matches = self.edges.get(self.selected_pair, ())
+        stories = self.session.stories.pair_posts.get(self.selected_pair, {})
+        if self.findings is None and (lead_selected or matches or stories):
+            self.inspect_button.pack(anchor="w", pady=(5, 0))
+        else:
+            self.inspect_button.pack_forget()
+        if self.findings is not None:
+            self.evidence.set("Click a timeline mark or double-click a stream row to read the redacted post.")
+            return
+        if lead and lead_selected and self.lead_posts:
             lines = ["Archive review lead · One publisher"]
             for account, articles in zip(lead.pair, lead.articles):
                 displayed = ", ".join(articles[:4])
                 if len(articles) > 4:
                     displayed += f" and {len(articles) - 4} more"
                 lines.append(f"{account} · Story IDs {displayed}")
+            gap = min(abs((a.timestamp - b.timestamp).total_seconds())
+                      for a in self.lead_posts[0] for b in self.lead_posts[1])
+            lines.append(f"Closest gap between different articles: {duration(gap)}")
             lines.append(f"Equal or stronger pair in {lead.comparisons}/{lead.trials} shuffles · {len(self.session.link_pairs)} live alert pairs")
             self.evidence.set("\n".join(lines))
             return
-        matches = self.edges.get(self.selected_pair, ())
         if not matches:
-            stories = self.session.stories.pair_urls.get(self.selected_pair)
             if stories and self.selected_pair:
-                labels = ", ".join(self._story_name(url) for url in sorted(stories)[:4])
-                self.evidence.set(f"{' ↔ '.join(self.selected_pair)} · {len(stories)} shared URL(s)\n{labels}")
+                details = [f"{self._story_name(url)} · {self._gap(*stories[url])} apart"
+                           for url in sorted(stories)[:3]]
+                self.evidence.set("\n".join([f"{' ↔ '.join(self.selected_pair)} · {len(stories)} shared URL(s)", *details]))
             elif self.lead:
                 self.evidence.set("The retrospective result appears when the archive finishes.")
             else:
@@ -338,6 +422,67 @@ class Showcase:
                 end = match.second.timestamp.strftime("%H:%M:%S")
                 lines.append(f"{start} / {end} UTC  ·  {', '.join(match.urls)}")
         self.evidence.set("\n".join(lines))
+
+    def _find_lead_posts(self) -> tuple[list[Post], list[Post]] | None:
+        if self.lead is None:
+            return None
+        first, second = self.lead.articles
+        a, b = self.lead.pair
+        return (
+            [post for post in self.session.posts if post.author_id == a and any(
+                url.rsplit("/", 1)[-1] in first for url in post.urls)],
+            [post for post in self.session.posts if post.author_id == b and any(
+                url.rsplit("/", 1)[-1] in second for url in post.urls)],
+        )
+
+    @staticmethod
+    def _gap(first: Post, second: Post) -> str:
+        return duration((second.timestamp - first.timestamp).total_seconds())
+
+    def _post_preview(self, post: Post) -> str:
+        if self.archive_mode:
+            elapsed = int((post.timestamp - self.session.posts[0].timestamp).total_seconds())
+            when = f"Replay +{self._clock(elapsed)}"
+        else:
+            when = post.timestamp.strftime("%H:%M:%S UTC")
+        stories = ", ".join(self._story_name(url) for url in post.urls)
+        metadata = " · ".join(part for part in (post.subreddit, when, stories) if part)
+        preview = self.post_previews.get(post.post_id, post.text)
+        if self.findings is None and post.post_id.startswith("archive-") and post.post_id not in self.post_previews:
+            preview = f"Archived text unavailable.\n{preview}"
+        return f"{metadata}\n\n{preview}"
+
+    def inspect_posts(self) -> None:
+        pair = self.selected_pair
+        if pair is None:
+            return
+        self._pause()
+        self._update_controls()
+        if self.lead and self.lead_posts and self.session.finished and pair == self.lead.pair:
+            first, second = self.lead_posts
+            separator = "\n\n────────────────────\n\n"
+            urls = tuple(url for story in sorted(set().union(*self.lead.articles))
+                         for url in self.url_lookup.get(story, ()))
+            show_comparisons(self.root, [PostComparison(
+                "Different articles · same publisher", pair,
+                (separator.join(map(self._post_preview, first)), separator.join(map(self._post_preview, second))), urls,
+            )])
+            return
+
+        matches = self.edges.get(pair, ())
+        stories = self.session.stories.pair_posts.get(pair, {})
+        active = {url for match in matches for url in match.urls}
+        comparisons = [self._compare_posts(pair, match.first, match.second, match.urls) for match in reversed(matches)]
+        comparisons.extend(self._compare_posts(pair, *stories[url], (url,)) for url in sorted(stories.keys() - active))
+        show_comparisons(self.root, comparisons)
+
+    def _compare_posts(self, pair: Pair, first: Post, second: Post, stories: tuple[str, ...]) -> PostComparison:
+        by_account = {post.author_id: self._post_preview(post) for post in (first, second)}
+        names = ", ".join(map(self._story_name, stories))
+        urls = tuple(url for story in stories if story.startswith("story.example/archive/")
+                     for url in self.url_lookup.get(story.rsplit("/", 1)[-1], ()))
+        return PostComparison(f"{names} · {self._gap(first, second)} apart", pair,
+                              (by_account[pair[0]], by_account[pair[1]]), urls)
 
     def _overview_positions(self) -> dict[str, tuple[float, float]]:
         # Use first-appearance order and fixed coordinates so incoming nodes never move existing dots.
@@ -418,13 +563,13 @@ class Showcase:
             self.graph.itemconfigure(self.overview_nodes[author], fill=fill)
         self.recent_dots = recent
 
-        for a, b in self.session.stories.pair_urls.keys() - self.edges.keys():
+        for a, b in self.session.stories.pair_posts.keys() - self.edges.keys():
             selected = self.selected_pair == (a, b)
             color = TEXT if selected else story_colors.get(a, LINE)
             edge = self.graph.create_line(*position(a), *position(b), fill=color, width=2 if selected else 1,
                                           activewidth=5, tags=("overlay", "story-link"))
             self.graph_edges[edge] = (a, b)
-        if self.session.stories.pair_urls:
+        if self.session.stories.pair_posts:
             self.graph.tag_lower("story-link", "account-dot")
         for author, color in story_colors.items():
             if author not in colors:
@@ -473,6 +618,9 @@ class Showcase:
         width, height = canvas.winfo_width(), canvas.winfo_height()
         if width <= 1 or height <= 1:
             return
+        if self.findings is not None:
+            self._draw_privacy_audit(width, height)
+            return
         view = (width, height)
         if self.graph_view != view:
             canvas.delete("all")
@@ -501,16 +649,55 @@ class Showcase:
             return
         self._draw_overview(width, height, story_groups)
 
+    def _draw_privacy_audit(self, width: int, height: int) -> None:
+        canvas = self.graph
+        canvas.delete("all")
+        self.graph_edges.clear()
+        self.audit_items.clear()
+        counts = self.privacy_counts
+        reviewed, total = self.session.position, len(self.session.posts)
+        self.graph_legend.set(f"{reviewed:,} of {total:,} archived posts reviewed")
+
+        def label(x: float, y: float, text: str, size: int, color: str = TEXT) -> None:
+            canvas.create_text(x, y, text=text, fill=color, anchor="w", font=("Segoe UI", size, "bold" if size >= 18 else "normal"))
+
+        left, right = 20, width - 20
+        label(left, height * 0.12, f"{reviewed:,}", 31, TEXT)
+        label(left, height * 0.23, "Posts screened", 11, MUTED)
+        progress_y = height * 0.31
+        canvas.create_rectangle(left, progress_y, right, progress_y + 7, fill=LINE, outline="")
+        if reviewed and total:
+            canvas.create_rectangle(left, progress_y, left + (right - left) * reviewed / total, progress_y + 7, fill=ACCENT, outline="")
+        for position, alerted in self.audit_markers:
+            x = left + (right - left) * position / total
+            marker = canvas.create_line(x, progress_y - 6, x, progress_y + 13,
+                                        fill=LEAD_COLOR if alerted else TEXT, width=3, activewidth=7)
+            self.audit_items[marker] = position
+
+        summaries = (("Contact-pattern posts", counts["patterns"], TEXT),
+                     ("Possible disclosures", counts["alerts"], ACCENT),
+                     ("Suppressed by context", counts["suppressed"], MUTED))
+        for index, (title, count, color) in enumerate(summaries):
+            y = height * (0.45 + index * 0.15)
+            label(left, y, title, 13, color)
+            canvas.create_text(right, y, text=f"{count:,}", anchor="e", fill=color, font=("Segoe UI", 22, "bold"))
+            canvas.create_line(left, y + 20, right, y + 20, fill=LINE)
+        label(left, height * 0.94, f"Email patterns: {counts['email']:,}   ·   Phone patterns: {counts['phone']:,}", 10, MUTED)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, help="add a demo-safe replay JSONL file")
+    parser.add_argument("--playlist", action="store_true", help="show the four prepared demos in sequence")
+    parser.add_argument("--original-urls", action="store_true", help="enable local inspection of a selected edge's original URLs")
     parser.add_argument("--evidence", type=Path, help="add the archive evidence view using an aliased evidence export")
     args = parser.parse_args()
+    if args.fixture and args.playlist:
+        parser.error("choose --fixture or --playlist")
     root = tk.Tk()
     try:
         evidence = load_cases(args.evidence) if args.evidence else None
-        Showcase(root, args.fixture, evidence)
+        Showcase(root, args.fixture, evidence, playlist=args.playlist, original_urls=args.original_urls)
     except (OSError, ValueError, KeyError, TypeError) as error:
         root.destroy()
         parser.exit(1, f"{parser.prog}: {error}\n")

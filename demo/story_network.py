@@ -8,10 +8,11 @@ from src.stream import Post
 
 class StoryNetwork:
     def __init__(self) -> None:
-        self.pair_urls: dict[Pair, set[str]] = defaultdict(set)
+        self.pair_posts: dict[Pair, dict[str, tuple[Post, Post]]] = defaultdict(dict)
         self.community_overlap: Counter[Pair] = Counter()
         self.community_story_counts: Counter[str] = Counter()
         self._first_author: dict[str, str] = {}
+        self._last_by_story: dict[str, dict[str, Post]] = defaultdict(dict)
         self._communities: dict[str, set[str]] = defaultdict(set)
 
     def add(self, post: Post) -> None:
@@ -20,9 +21,17 @@ class StoryNetwork:
             if story is None:
                 continue
             first = self._first_author.setdefault(story, post.author_id)
-            if first != post.author_id:
-                a, b = sorted((first, post.author_id))
-                self.pair_urls[a, b].add(story)
+            last = self._last_by_story[story]
+            # Historical edges connect each later account to the story's first observed account.
+            neighbors = last if post.author_id == first else {first: last[first]}
+            for author, earlier in neighbors.items():
+                if author == post.author_id:
+                    continue
+                a, b = sorted((author, post.author_id))
+                observed = self.pair_posts[a, b].get(story)
+                if observed is None or post.timestamp - earlier.timestamp < observed[1].timestamp - observed[0].timestamp:
+                    self.pair_posts[a, b][story] = (earlier, post)
+            last[post.author_id] = post
             visited = self._communities[story]
             if post.subreddit not in visited:
                 self.community_story_counts[post.subreddit] += 1
@@ -33,9 +42,9 @@ class StoryNetwork:
 
     def multi_story_groups(self) -> list[list[str]]:
         """Group accounts linked by shared URLs, excluding single-story components."""
-        groups = connected_groups(self.pair_urls)
+        groups = connected_groups(self.pair_posts)
         group_by_author = {author: index for index, group in enumerate(groups) for author in group}
         stories: dict[int, set[str]] = defaultdict(set)
-        for (first, _), links in self.pair_urls.items():
+        for (first, _), links in self.pair_posts.items():
             stories[group_by_author[first]].update(links)
         return [group for index, group in enumerate(groups) if len(stories[index]) >= 2]
