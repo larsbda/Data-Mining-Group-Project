@@ -10,7 +10,7 @@ from src.community_signals import rare_domain_sharing
 from src.coordination import Pair, normalize_url
 from src.stream import Post, load_posts, replay
 
-from .prepare_replay import prepare
+from .prepare_replay import prepare, save_original_urls, save_post_previews
 
 
 @dataclass(frozen=True)
@@ -66,14 +66,23 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="normalized archive JSONL")
     parser.add_argument("--output", type=Path, required=True, help="demo JSONL destination")
+    parser.add_argument("--save-original-urls", action="store_true", help="also write a local URL lookup file")
+    parser.add_argument("--save-post-previews", action="store_true", help="also write redacted archived post text for the inspector")
     args = parser.parse_args()
     sidecar = args.output.with_suffix(".lead.json")
-    if args.archive.resolve() in {args.output.resolve(), sidecar.resolve()}:
+    lookup = args.output.with_suffix(".urls.json")
+    previews = args.output.with_suffix(".posts.json")
+    if args.archive.resolve() in {args.output.resolve(), sidecar.resolve(), lookup.resolve(), previews.resolve()}:
         parser.error("output files must differ from the source archive")
     try:
-        posts, lead = prepare_lead(load_posts(args.archive))
+        originals = load_posts(args.archive)
+        posts, lead = prepare_lead(originals)
         args.output.write_text("".join(post.to_json() + "\n" for post in posts), encoding="utf-8")
         sidecar.write_text(json.dumps(asdict(lead), indent=2), encoding="utf-8")
+        if args.save_original_urls:
+            save_original_urls(lookup, originals, posts)
+        if args.save_post_previews:
+            save_post_previews(previews, originals, posts)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
     print(f"Wrote {len(posts)} archived events and one review lead")
