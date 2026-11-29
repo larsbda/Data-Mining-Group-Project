@@ -1,7 +1,9 @@
 import unittest
+from copy import deepcopy
 from datetime import datetime, timezone
 
 from demo.privacy_audit import prepare_audit
+from demo.privacy_review import build_review, compare_reviews
 from src.privacy import ContactContext
 from src.stream import Post
 
@@ -41,3 +43,31 @@ class PrivacyAuditTests(unittest.TestCase):
         self.assertEqual(exported[0].text, "[PHONE REDACTED] blocks available")
         self.assertEqual(findings["archive-1"].alerts, ())
         self.assertEqual(findings["archive-1"].contexts, (ContactContext.DIGITS,))
+
+    def test_blinded_packets_and_agreement_keep_strata_separate(self):
+        timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
+        posts = [Post(str(index), "original-account", timestamp, "support", text, ())
+                 for index, text in enumerate(("My email is sample@example.org.", "2025550142 blocks", "Rebooted."))]
+        redacted, findings = prepare_audit(posts)
+        packet, key = build_review(redacted, findings, per_stratum=1, seed=3602)
+        repeated, _ = build_review(redacted, findings, per_stratum=1, seed=3602)
+        self.assertEqual(packet["cases"], repeated["cases"])
+        self.assertEqual(set(key["strata"].values()), {"flagged", "suppressed", "unmatched"})
+        self.assertTrue(all(set(case) == {"id", "label", "redacted_text"} for case in packet["cases"]))
+        self.assertNotIn("sample@example.org", str(packet))
+        self.assertNotIn("original-account", str(packet))
+        with self.assertRaisesRegex(ValueError, "valid label"):
+            compare_reviews(key, packet, packet)
+
+        first = deepcopy(packet)
+        second = deepcopy(packet)
+        for a, b in zip(first["cases"], second["cases"]):
+            stratum = key["strata"][a["id"]]
+            a["label"] = b["label"] = "likely_personal" if stratum == "flagged" else "no_contact"
+            if stratum == "suppressed":
+                b["label"] = "uncertain"
+        comparison = compare_reviews(key, first, second)
+        self.assertAlmostEqual(comparison["agreement_rate"], 2 / 3)
+        self.assertAlmostEqual(comparison["cohen_kappa"], 0.5)
+        self.assertEqual(comparison["by_stratum"]["flagged"]["both_likely_personal"], 1)
+        self.assertEqual(comparison["by_stratum"]["suppressed"]["agreements"], 0)

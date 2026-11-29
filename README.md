@@ -228,6 +228,20 @@ The time-weighted score caught all ten tight or spaced pairs in the one-archive-
 
 The `privacy` section compares pattern-only and contextual alerts on 11 labeled synthetic posts. In this set, context filtering removes three false category alerts while both modes miss one obfuscated email and one obfuscated phone number.
 
+### Run an independent privacy review
+
+```sh
+python -m demo.privacy_review prepare data/interim/showcase-privacy-expanded.jsonl --output data/interim/showcase-privacy-review
+```
+
+The command creates two identical blank packets with randomized case order and redacted text. The default samples up to 15 posts in each detector stratum, which produced 15 flagged, 13 context-suppressed, and 15 unmatched posts in the expanded audit. The separate key holds the strata. Give each reviewer their own packet and keep the key with the person compiling the results. Each reviewer fills the `label` fields independently, using `uncertain` when the surviving context leaves the case unclear. Use a new output directory for a fresh packet.
+
+```sh
+python -m demo.privacy_review compare data/interim/showcase-privacy-review/strata-key.json data/interim/showcase-privacy-review/reviewer-a.json data/interim/showcase-privacy-review/reviewer-b.json
+```
+
+The comparison reports agreement, Cohen's kappa when defined, and the cases both reviewers judged likely personal by stratum. Interpret these counts within the stratified sample. The redaction markers may reveal that a pattern was detected. The packets omit detector decisions, original IDs, handles, and timestamps as metadata. Keep the packets local because the surviving text may contain details outside the redaction patterns.
+
 ### Historical coordination benchmark
 
 The benchmark uses the 13 highest-karma accounts on [Reddit's published list of suspected influence-operation accounts](https://www.reddit.com/r/reddit.com/wiki/suspiciousaccounts/). Arctic Shift returned 680 submissions for eight of the 13 accounts within the requested January 2015 to April 2018 range. Six account queries reached the 100-submission cap. Seven of the eight queried subreddit-day windows with the most recovered cohort submissions provided same-era background traffic. The combined import contains 947 submissions, including 267 from outside the recovered cohort. Background accounts have unknown labels.
