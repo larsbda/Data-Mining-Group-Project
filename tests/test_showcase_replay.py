@@ -6,10 +6,23 @@ from tempfile import TemporaryDirectory
 
 from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare, save_original_urls
 from demo.session import ReplaySession
+from src.coordination import CoordinationDetector
 from src.stream import Post
 
 
 class ShowcaseReplayTests(unittest.TestCase):
+    def test_single_link_baseline_flags_the_first_shared_story(self):
+        single_link = CoordinationDetector(min_shared_links=1)
+        repeated_links = CoordinationDetector()
+        first = Post("one", "a", DEMO_START, "news", "", ("https://example.org/story",))
+        second = Post("two", "b", DEMO_START + timedelta(seconds=1), "news", "",
+                      ("https://www.example.org/story?utm_source=archive",))
+        for detector in (single_link, repeated_links):
+            self.assertEqual(detector.update(first), {})
+
+        self.assertIn(("a", "b"), single_link.update(second))
+        self.assertEqual(repeated_links.update(second), {})
+
     def test_archive_export_replaces_source_fields_and_preserves_link_equality(self):
         timestamp = datetime(2024, 5, 1, tzinfo=timezone.utc)
         first = Post("original-id", "real-user", timestamp, "original-community", "original text",

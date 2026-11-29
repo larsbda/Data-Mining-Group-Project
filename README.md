@@ -193,9 +193,38 @@ The patterns cover ordinary email addresses and North American phone numbers. Ne
 python -m src.evaluate
 ```
 
-The evaluator chooses each method's posting-gap threshold from 2, 5, and 10 seconds using pair F1 on three development scenarios. It keeps the window at 60 seconds and the link threshold at two distinct URLs, then scores five separate synthetic scenarios. The JSON report includes pair precision and recall, flagged benign scenarios, and group alert delays. Add `--background path/to/replay.jsonl` to include a separate, unlabeled archive alert count.
+The evaluator compares timing alone, one shared URL, and two distinct shared URLs. It chooses each method's posting-gap threshold from 2, 5, and 10 seconds using pair F1 on three development scenarios. It uses a 60-second rolling alert window and scores eight separate synthetic scenarios with disjoint story URLs. The test cases include likely confounds such as scheduled syndication and planted groups that post slowly or in widely spaced rounds. Add `--background path/to/replay.jsonl` to include the number of flagged pairs in an unlabeled archive.
 
-In these synthetic scenarios, both methods recovered four of five planted pairs. Requiring repeated links reduced false pair alerts from twelve to one, while the median first alert for detected groups increased from 3 to 35 seconds. The remaining false alert came from repeated benign sharing. One planted group posted too far apart for either method to catch. These results describe the designed scenarios.
+All three methods selected a five-second posting gap. The test set contains seven planted pairs in five groups.
+
+| Rule | Planted pairs caught | False pair flags | Groups missed | Median first alert among detected groups |
+| --- | ---: | ---: | ---: | ---: |
+| Timing only | 5/7 | 15 | 2/5 | 2 s |
+| One shared URL | 5/7 | 10 | 2/5 | 2 s |
+| Two distinct shared URLs | 4/7 | 2 | 3/5 | 35 s |
+
+The two-link rule misses the group that shares links in widely spaced rounds and still flags two cases of recurring benign sharing. Alert delay is measured in replay event time. With the 1,496-post sharing archive as unlabeled background, timing alone flagged 36 pairs and both link rules flagged zero.
+
+The `temporal_archive` section scores the same scenarios after playback, using each story's full-scenario share count. It selects decay from 5, 15, or 60 seconds and a score cutoff from 0.25, 0.5, or 1.0 using development scenarios only. Ties favor a higher cutoff and then a shorter decay. The selected 5-second decay and 0.5 cutoff caught four of seven planted pairs, with two false alerts. The score caught the widely spaced pair and missed one edge inside the trio, so it missed two of five groups. End-of-scenario scores have no first-alert latency.
+
+### Stress-test the frozen rules in archive traffic
+
+```sh
+python -m src.evaluate --background data/interim/four-subreddit-archive.jsonl
+```
+
+Each `archive_stress` report uses the settings selected on synthetic development data. For each UTC day, take a midpoint among archive posts with at least 93 seconds of observation left. Select two external article URLs already seen by that time from each available popularity group. The groups contain URLs shared by one archive account or by multiple archive accounts that day. Put two artificial accounts into three separate replays of the same day, sharing both articles at the same starting time. The timing profiles use offsets of 0/2/30/33 seconds for tight sharing, 0/16/34/52 for delayed sharing, and 0/2/90/93 for spaced rounds. Original archive records retain their timestamps, text, and authors.
+
+The 1,496-post archive supplied 27 trials across five days and nine trials per timing profile. Four days had two eligible multi-account articles at the anchor. Mixed pairs contain one artificial and one archived account. Archive-only pairs come from an untouched run for each day and retain unknown coordination labels.
+
+| Rule | Tight pairs caught | Delayed pairs caught | Spaced pairs caught | Mixed pairs | Archive-only pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Timing only | 9/9 | 0/9 | 9/9 | 55 | 36 |
+| One shared URL | 9/9 | 0/9 | 9/9 | 15 | 0 |
+| Two distinct shared URLs | 9/9 | 0/9 | 0/9 | 0 | 0 |
+| Time-weighted archive score | 5/9 | 0/9 | 5/9 | 3 | 0 |
+
+The time-weighted score caught all ten tight or spaced pairs in the one-archive-account group and zero of eight in the multi-account group. Each article can contribute at most about 0.22 or 0.18 at gaps of 2 or 3 seconds when at least two archived accounts also shared it. The total falls below the frozen 0.5 cutoff. This exposes a limit of carrying a cutoff tuned on small synthetic scenarios into more popular news stories.
 
 The `privacy` section compares pattern-only and contextual alerts on 11 labeled synthetic posts. In this set, context filtering removes three false category alerts while both modes miss one obfuscated email and one obfuscated phone number.
 

@@ -64,8 +64,8 @@ class CoordinationDetector:
     ) -> None:
         if mode not in {"links", "timing"}:
             raise ValueError("mode must be 'links' or 'timing'")
-        if gap_seconds <= 0 or window_seconds <= 0 or min_shared_links < 2:
-            raise ValueError("gap and window must be positive, and min_shared_links must be at least two")
+        if gap_seconds <= 0 or window_seconds <= 0 or min_shared_links < 1:
+            raise ValueError("gap and window must be positive, and min_shared_links must be at least one")
         self.mode = mode
         self.gap = timedelta(seconds=gap_seconds)
         self.window = timedelta(seconds=window_seconds)

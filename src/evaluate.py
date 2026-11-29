@@ -2,14 +2,19 @@
 
 import argparse
 import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from itertools import combinations
 from statistics import median
+from typing import Literal
 
+from .archive_stress import StressCase, build_stress_cases, score_stress_cases
 from .coordination import CoordinationDetector, Pair
 from .privacy import scan
 from .stream import Post, load_posts, replay
+from .temporal_coordination import rank_temporal_pairs
 
 
 @dataclass(frozen=True)
@@ -32,7 +37,7 @@ def _scenario(
             timestamp=start + timedelta(seconds=offset),
             subreddit="evaluation",
             text="",
-            urls=(f"https://example.org/{link}",) if link else (),
+            urls=(f"https://example.org/{name}/{link}",) if link else (),
         )
         for index, (offset, author, link) in enumerate(events, start=1)
     ]
@@ -67,6 +72,18 @@ def _scenarios() -> tuple[list[Scenario], list[Scenario]]:
             (0, "h", "one"), (1, "j", "three"), (4, "i", "one"), (9, "k", "three"),
             (38, "h", "two"), (41, "i", "two"), (48, "j", "four"), (55, "k", "four"),
         ], ("h", "i"), ("j", "k")),
+        _scenario("test-scheduled-syndication", [
+            (0, "h", "weather-alert"), (1, "i", "weather-alert"), (2, "j", "weather-alert"),
+            (45, "h", "road-closure"), (47, "i", "road-closure"), (74, "j", "road-closure"),
+        ]),
+        _scenario("test-delayed-pair", [
+            (0, "h", "briefing"), (16, "i", "briefing"),
+            (34, "h", "follow-up"), (52, "i", "follow-up"),
+        ], ("h", "i")),
+        _scenario("test-spaced-rounds", [
+            (0, "h", "announcement"), (2, "i", "announcement"),
+            (90, "h", "commentary"), (93, "i", "commentary"),
+        ], ("h", "i")),
     ]
     return development, holdout
 
@@ -83,14 +100,16 @@ def _rate(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def _score(scenarios: list[Scenario], mode: str, gap_seconds: int) -> dict:
+def _score(
+    scenarios: list[Scenario], predict: Callable[[list[Post]], Mapping[Pair, datetime | None]], *, live: bool,
+) -> dict:
     true_positives = false_positives = false_negatives = 0
     benign_scenarios = flagged_benign = missed_groups = 0
     latencies = []
     cases = []
 
     for scenario in scenarios:
-        alerts = _first_alerts(scenario.posts, CoordinationDetector(mode=mode, gap_seconds=gap_seconds))
+        alerts = predict(scenario.posts)
         groups = [set(combinations(sorted(group), 2)) for group in scenario.planted_groups]
         expected = set().union(*groups)
         hits = len(expected & alerts.keys())
@@ -103,25 +122,28 @@ def _score(scenarios: list[Scenario], mode: str, gap_seconds: int) -> dict:
 
         group_delays = []
         for members, pairs in zip(scenario.planted_groups, groups):
-            first_match = min((alerts[pair] for pair in pairs & alerts.keys()), default=None)
+            detected = pairs & alerts.keys()
+            missed_groups += not detected
+            if not live:
+                continue
+            first_match = min((alerts[pair] for pair in detected), default=None)
             delay = None
             if first_match is not None:
                 start = min(post.timestamp for post in scenario.posts if post.author_id in members)
                 delay = (first_match - start).total_seconds()
                 latencies.append(delay)
-            else:
-                missed_groups += 1
             group_delays.append({"members": members, "first_alert_seconds": delay})
 
-        cases.append({
+        case = {
             "scenario": scenario.name,
             "flagged_pairs": sorted(alerts),
             "planted_pairs": sorted(expected),
-            "group_delays": group_delays,
-        })
+        }
+        if live:
+            case["group_delays"] = group_delays
+        cases.append(case)
 
-    return {
-        "gap_seconds": gap_seconds,
+    results = {
         "true_positive_pairs": true_positives,
         "false_positive_pairs": false_positives,
         "false_negative_pairs": false_negatives,
@@ -130,10 +152,56 @@ def _score(scenarios: list[Scenario], mode: str, gap_seconds: int) -> dict:
         "pair_f1": _rate(2 * true_positives, 2 * true_positives + false_positives + false_negatives),
         "benign_scenarios_flagged": flagged_benign,
         "benign_scenarios_total": benign_scenarios,
+        "groups_total": sum(len(scenario.planted_groups) for scenario in scenarios),
         "groups_missed": missed_groups,
-        "median_seconds_to_first_group_alert": median(latencies) if latencies else None,
         "cases": cases,
     }
+    if live:
+        results["median_seconds_to_first_group_alert"] = median(latencies) if latencies else None
+    return results
+
+
+def _score_live(
+    scenarios: list[Scenario], mode: Literal["timing", "links"], gap_seconds: int, *, min_shared_links: int,
+) -> dict:
+    predict = partial(_predict_live, mode=mode, gap_seconds=gap_seconds, min_shared_links=min_shared_links)
+    return {"gap_seconds": gap_seconds, **_score(scenarios, predict, live=True)}
+
+
+def _predict_live(
+    posts: list[Post], *, mode: Literal["timing", "links"], gap_seconds: int, min_shared_links: int,
+) -> dict[Pair, datetime]:
+    detector = CoordinationDetector(mode=mode, gap_seconds=gap_seconds, min_shared_links=min_shared_links)
+    return _first_alerts(posts, detector)
+
+
+def _temporal_report(
+    development: list[Scenario], holdout: list[Scenario], background: list[Post] | None,
+    *, stress_cases: list[StressCase] | None = None,
+) -> dict:
+    def score(scenarios: list[Scenario], decay_seconds: int, cutoff: float) -> dict:
+        return _score(scenarios, lambda posts: candidates(posts, decay_seconds, cutoff), live=False)
+
+    def candidates(posts: list[Post], decay_seconds: int, cutoff: float) -> dict[Pair, None]:
+        return {item.pair: None for item in rank_temporal_pairs(posts, decay_seconds=decay_seconds) if item.score >= cutoff}
+
+    grid = [(decay, cutoff, score(development, decay, cutoff)["pair_f1"])
+            for decay in (5, 15, 60) for cutoff in (0.25, 0.5, 1.0)]
+    decay, cutoff, _ = max(grid, key=lambda trial: (trial[2] or 0, trial[1], -trial[0]))
+    result = {
+        "evaluation_horizon": "end_of_scenario",
+        "decay_seconds": decay,
+        "score_cutoff": cutoff,
+        "development": [{"decay_seconds": d, "score_cutoff": c, "pair_f1": f1} for d, c, f1 in grid],
+        "holdout": score(holdout, decay, cutoff),
+    }
+    if background is not None:
+        result["unlabeled_background"] = {
+            "posts": len(background), "unique_flagged_pairs": len(candidates(background, decay, cutoff)),
+        }
+    if stress_cases is not None:
+        result["archive_stress"] = score_stress_cases(stress_cases, lambda posts: candidates(posts, decay, cutoff))
+    return result
 
 
 def _score_privacy(use_context: bool) -> dict:
@@ -175,7 +243,7 @@ def _score_privacy(use_context: bool) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--background", help="optional unlabeled replay JSONL")
+    parser.add_argument("--background", help="optional unlabeled archive replay JSONL for background counts and planted stress cases")
     args = parser.parse_args()
     try:
         background = load_posts(args.background) if args.background else None
@@ -183,19 +251,24 @@ def main() -> None:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
     development, holdout = _scenarios()
+    stress_cases = build_stress_cases(background) if background is not None else None
     report = {}
-    for mode in ("timing", "links"):
-        candidates = [_score(development, mode, gap) for gap in (2, 5, 10)]
+    for name, mode, min_shared_links in (("timing", "timing", 1), ("single_link", "links", 1), ("links", "links", 2)):
+        candidates = [_score_live(development, mode, gap, min_shared_links=min_shared_links) for gap in (2, 5, 10)]
         selected = max(candidates, key=lambda score: (score["pair_f1"] or 0, -score["gap_seconds"]))
         gap = selected["gap_seconds"]
         result = {
+            "min_shared_links": min_shared_links if mode == "links" else None,
             "development": [{"gap_seconds": score["gap_seconds"], "pair_f1": score["pair_f1"]} for score in candidates],
-            "holdout": _score(holdout, mode, gap),
+            "holdout": _score_live(holdout, mode, gap, min_shared_links=min_shared_links),
         }
         if background is not None:
-            alerts = _first_alerts(background, CoordinationDetector(mode=mode, gap_seconds=gap))
+            predict = partial(_predict_live, mode=mode, gap_seconds=gap, min_shared_links=min_shared_links)
+            alerts = predict(background)
             result["unlabeled_background"] = {"posts": len(background), "unique_flagged_pairs": len(alerts)}
-        report[mode] = result
+            result["archive_stress"] = score_stress_cases(stress_cases, predict)
+        report[name] = result
+    report["temporal_archive"] = _temporal_report(development, holdout, background, stress_cases=stress_cases)
     report["privacy"] = {
         "patterns_only": _score_privacy(use_context=False),
         "with_context": _score_privacy(use_context=True),

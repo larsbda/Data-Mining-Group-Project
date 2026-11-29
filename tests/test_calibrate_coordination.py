@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from demo.prepare_lead import ArchiveLead
 from src.calibrate_coordination import compare_temporal_sharing, compare_with_shuffles, rank_pairs
+from src.evaluate import _scenarios, _temporal_report
 from src.stream import Post
 from src.temporal_coordination import rank_temporal_pairs
 
@@ -63,6 +64,16 @@ class CalibrationTests(unittest.TestCase):
         candidate, = report["candidates"]
         self.assertEqual(candidate["shuffles_with_an_equal_or_stronger_pair"], 5)
         self.assertEqual(candidate["empirical_p_against_shuffled_maximum"], 1)
+
+    def test_offline_evaluation_selects_settings_without_the_test_cases(self):
+        development, holdout = _scenarios()
+        report = _temporal_report(development, holdout, None)
+        without_holdout = _temporal_report(development, [], None)
+
+        for field in ("decay_seconds", "score_cutoff"):
+            self.assertEqual(report[field], without_holdout[field])
+        self.assertEqual(report["evaluation_horizon"], "end_of_scenario")
+        self.assertNotIn("median_seconds_to_first_group_alert", report["holdout"])
 
     def test_lead_loader_supports_legacy_counts_and_checks_matched_coverage(self):
         posts = _archive([("a", 0, "0001"), ("a", 0, "0002"), ("b", 0, "0003"), ("b", 0, "0004")])
