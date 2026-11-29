@@ -46,7 +46,7 @@ output/          results (not committed)
 
 ## Setup
 
-Use Python 3.10 or newer from the repository root. The detectors and exporters use the standard library. The desktop demo also requires Tkinter. Run `python -m tkinter` to verify that it opens a test window. The bundled synthetic showcase runs on a fresh checkout. Archive replays and evidence exports require the local `data/interim/` files described below.
+Use Python 3.10 or newer from the repository root. The detectors and exporters use the standard library. The desktop demo also requires Tkinter. Run `python -m tkinter` to verify that it opens a test window. The showcase uses local data files in `data/interim/` and falls back to the bundled synthetic scenes on a fresh checkout.
 
 ## Run the local replay
 
@@ -67,15 +67,7 @@ For detector integration, use `from src.stream import load_posts, replay` and it
 python -m demo.showcase
 ```
 
-The Tkinter demo runs the bundled viral-burst and repeated-coordination fixtures at 10x event speed. Use the scenario selector and the Play button, which becomes Pause during playback and Replay after the final post. Select a bright edge to pause and inspect the most recent matching links and times. A detected privacy disclosure appears below the feed with its contact details masked.
-
-### Run the full showcase playlist
-
-```sh
-python -m demo.showcase --playlist
-```
-
-Use **Next demo** to move from the four-subreddit sharing map to the archive lead, the synthetic live alert and redaction, and the real privacy audit. Keep `showcase-four-subreddits.jsonl`, `showcase-real-lead.jsonl`, `showcase-real-lead.lead.json`, `showcase-privacy-expanded.jsonl`, and `showcase-privacy-expanded.privacy.json` in `data/interim/` on the showcase laptop. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. Play each scenario when ready.
+The default playlist opens on the four-subreddit sharing map. Use **Next demo** or the scene selector to move through the archive lead, the synthetic live alert and redaction, and the expanded real privacy audit. Use **Play** to start each scene. Keep `showcase-four-subreddits.jsonl`, `showcase-real-lead.jsonl`, `showcase-real-lead.lead.json`, `showcase-privacy-expanded.jsonl`, and `showcase-privacy-expanded.privacy.json` in `data/interim/` on the showcase laptop. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. When the archive playlist is incomplete, the app opens the bundled viral-burst and repeated-coordination scenes. Pass `--fixture PATH` to open a single replay.
 
 Click a link-sharing edge, then **Inspect posts** to compare the two accounts’ posts side by side. The selector shows the story and time between posts. Each column shows the original URL variant that account posted when a lookup is available. For a historical sharing edge this is the closest observed pair for each story. For an active alert it includes the pairs that triggered the alert. The archive lead shows each account’s links to different articles from the same publisher. The evidence panel shows the nearest cross-article gap.
 
@@ -117,11 +109,7 @@ The detector flagged no repeated-link account pairs on the unmodified 1,230-subm
 
 ### Compare four subreddits in one replay
 
-```sh
-python -m demo.showcase --fixture data/interim/showcase-four-subreddits.jsonl
-```
-
-The July 5–9, 2024 replay uses 1,496 archived posts from r/news, r/worldnews, r/technology, and r/technews, with a cap of 100 submissions per subreddit per UTC day. Each account sits in the subreddit where it has posted most often so far. An edge identifies accounts that posted the same normalized URL. Colored shared-story groups are connected components containing at least two distinct shared URLs. The strongest-overlap summary divides the number of shared URLs by the number of distinct URLs in either subreddit.
+**Real sharing map** uses 1,496 archived posts from r/news, r/worldnews, r/technology, and r/technews from July 5–9, 2024, with a cap of 100 submissions per subreddit per UTC day. Each account sits in the subreddit where it has posted most often so far. An edge identifies accounts that posted the same normalized URL. Colored shared-story groups are connected components containing at least two distinct shared URLs. The strongest-overlap summary divides the number of shared URLs by the number of distinct URLs in either subreddit.
 
 The replay contains 724 accounts and three shared-story groups, all spanning multiple subreddits. The live detector flagged zero pairs. The largest observed URL overlap was r/technews and r/technology, with 29 shared URLs out of 459 distinct URLs across the two. The groups describe sharing patterns in this capped sample. They can form through independent reposting of the same news.
 
@@ -245,11 +233,10 @@ The baseline shuffles account assignments within each subreddit and UTC day whil
 
 In 199 shuffles, the strongest pair in the 947-post historical sample was matched or exceeded 91 times. Only 361 posts could be shuffled. The news pilot's domain-only pair was matched or exceeded 23 times. In the second historical sample, one domain-only lead was exceeded or matched once. The two accounts shared four different articles from one domain, and neither account was in the recovered cohort. These outcomes are exploratory and provide limited evidence about manipulation.
 
-To replay the second archive without planted events and reveal the calibrated lead in the graph:
+Prepare the archive lead for the default playlist with this command.
 
 ```sh
-python -m demo.prepare_lead data/interim/secondary-mixed.jsonl --output data/interim/showcase-real-lead.jsonl
-python -m demo.showcase --fixture data/interim/showcase-real-lead.jsonl
+python -m demo.prepare_lead data/interim/secondary-mixed.jsonl --save-original-urls --save-post-previews --output data/interim/showcase-real-lead.jsonl
 ```
 
 Keep the generated `.lead.json` beside the `.jsonl` replay. At the end, the amber edge links the two review candidates and the evidence panel shows their aliased stories and the shuffle result. The active streaming-alert count is shown separately.

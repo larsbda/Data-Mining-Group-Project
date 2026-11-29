@@ -24,12 +24,9 @@ class ReplaySession:
     def __init__(self, posts: list[Post]) -> None:
         self.posts = tuple(replay(posts))
         self.position = 0
-        self.timing = CoordinationDetector(mode="timing")
         self.coordination = CoordinationDetector()
-        self.timing_pairs: set[Pair] = set()
         self.link_pairs: set[Pair] = set()
         self.stories = StoryNetwork()
-        self.disclosures = 0
         self.communities_by_author: dict[str, set[str]] = defaultdict(set)
         self.community_post_counts: dict[str, Counter[str]] = defaultdict(Counter)
         self.recent_authors: deque[str] = deque(maxlen=20)
@@ -65,10 +62,8 @@ class ReplaySession:
         self.position += 1
         edges = self.coordination.update(post)
         privacy = scan(post.text)
-        self.timing_pairs.update(self.timing.update(post))
         self.link_pairs.update(edges)
         self.stories.add(post)
-        self.disclosures += len(privacy.alerts)
         self.communities_by_author[post.author_id].add(post.subreddit)
         self.community_post_counts[post.author_id][post.subreddit] += 1
         self.recent_authors.appendleft(post.author_id)

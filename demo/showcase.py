@@ -21,7 +21,7 @@ from .privacy_audit import Finding, load_findings
 from .session import ReplayFrame, ReplaySession
 
 
-SCENARIOS = {
+SYNTHETIC_SCENARIOS = {
     "Viral burst": FIXTURES / "viral.jsonl",
     "Repeated coordination": FIXTURES / "coordination.jsonl",
 }
@@ -43,39 +43,34 @@ RECENT_DOT = "#a1c5ef"
 ARCHIVE_STORY_PREFIX = "story.example/archive/"
 
 
+def _default_scenarios(interim: Path) -> dict[str, Path]:
+    sharing = interim / "showcase-four-subreddits.jsonl"
+    lead = interim / "showcase-real-lead.jsonl"
+    privacy = next((path for path in (interim / "showcase-privacy-expanded.jsonl", interim / "showcase-privacy.jsonl")
+                    if path.is_file() and path.with_suffix(".privacy.json").is_file()), None)
+    if privacy is None or not all(path.is_file() for path in (sharing, lead, lead.with_suffix(".lead.json"))):
+        return SYNTHETIC_SCENARIOS.copy()
+    return {
+        "Real sharing map": sharing,
+        "Real archive lead": lead,
+        "Live alert + redaction": SYNTHETIC_SCENARIOS["Repeated coordination"],
+        "Real privacy audit": privacy,
+    }
+
+
 class Showcase:
     def __init__(self, root: tk.Tk, fixture: Path | None = None, evidence: list[EvidenceCase] | None = None,
-                 *, playlist: bool = False, original_urls: bool = True) -> None:
+                 *, original_urls: bool = True) -> None:
         self.root = root
         self.evidence_cases = evidence
         self.evidence_window: tk.Toplevel | None = None
-        self.scenarios = SCENARIOS.copy()
-        self.playlist = playlist
         self.original_urls = original_urls
-        initial_scenario = "Viral burst"
-        if fixture is not None:
-            initial_scenario = "Archive showcase"
-            self.scenarios[initial_scenario] = fixture
-        if playlist:
+        if fixture is None:
             interim = FIXTURES.parent.parent / "data" / "interim"
-            privacy = interim / "showcase-privacy-expanded.jsonl"
-            pilot = interim / "showcase-privacy.jsonl"
-            expanded_ready = privacy.is_file() and privacy.with_suffix(".privacy.json").is_file()
-            if not expanded_ready and pilot.is_file() and pilot.with_suffix(".privacy.json").is_file():
-                privacy = pilot
-            self.scenarios = {
-                "Real sharing map": interim / "showcase-four-subreddits.jsonl",
-                "Real archive lead": interim / "showcase-real-lead.jsonl",
-                "Live alert + redaction": SCENARIOS["Repeated coordination"],
-                "Real privacy audit": privacy,
-            }
-            required = [*self.scenarios.values(), self.scenarios["Real archive lead"].with_suffix(".lead.json"),
-                        privacy.with_suffix(".privacy.json")]
-            missing = [path.name for path in required if not path.is_file()]
-            if missing:
-                raise ValueError(f"playlist files missing: {', '.join(missing)}")
-            initial_scenario = next(iter(self.scenarios))
-        self.scenario = tk.StringVar(value=initial_scenario)
+            self.scenarios = _default_scenarios(interim)
+        else:
+            self.scenarios = {"Archive showcase": fixture}
+        self.scenario = tk.StringVar(value=next(iter(self.scenarios)))
         self.status = tk.StringVar()
         self.privacy_status = tk.StringVar()
         self.evidence = tk.StringVar()
@@ -132,12 +127,13 @@ class Showcase:
 
         controls = ttk.Frame(layout)
         controls.pack(fill="x", pady=(8, 12))
-        choice = ttk.Combobox(controls, textvariable=self.scenario, values=tuple(self.scenarios), state="readonly", width=23)
-        choice.pack(side="left", padx=(0, 8))
-        choice.bind("<<ComboboxSelected>>", self.reset)
+        if len(self.scenarios) > 1:
+            choice = ttk.Combobox(controls, textvariable=self.scenario, values=tuple(self.scenarios), state="readonly", width=23)
+            choice.pack(side="left", padx=(0, 8))
+            choice.bind("<<ComboboxSelected>>", self.reset)
         self.play_button = ttk.Button(controls, text="Play", command=self.toggle_play)
         self.play_button.pack(side="left", padx=(0, 5))
-        if self.playlist:
+        if len(self.scenarios) > 1:
             ttk.Button(controls, text="Next demo", command=self.next_scenario).pack(side="left", padx=(0, 5))
         if self.evidence_cases:
             ttk.Button(controls, text="Archive evidence", command=self.open_evidence).pack(side="left", padx=(5, 0))
@@ -632,8 +628,7 @@ class Showcase:
 
     def _draw_lanes(self, width: int, height: int) -> None:
         left, right = self.primary_communities
-        middle = "Both" if self.community_count == 2 else "Both / other"
-        for lane, title in enumerate((left, middle, right)):
+        for lane, title in enumerate((left, "Both", right)):
             x1, x2 = self._lane_bounds(lane, width)
             self.graph.create_rectangle(x1, 5, x2, height - 8, fill=BACKGROUND, outline=LINE)
             self.graph.create_text((x1 + x2) / 2, 19, text=title, fill=MUTED, width=max(1, x2 - x1 - 8))
@@ -719,18 +714,17 @@ class Showcase:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fixture", type=Path, help="add a demo-safe replay JSONL file")
-    parser.add_argument("--playlist", action="store_true", help="show the four prepared demos in sequence")
+    parser.add_argument("--fixture", type=Path, help="open one demo-safe replay JSONL file")
+    # Older launch commands already select the default playlist.
+    parser.add_argument("--playlist", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--original-urls", action=argparse.BooleanOptionalAction, default=True,
                         help="show posted URLs in the edge inspector when available (default: on)")
     parser.add_argument("--evidence", type=Path, help="add the archive evidence view using an aliased evidence export")
     args = parser.parse_args()
-    if args.fixture and args.playlist:
-        parser.error("choose --fixture or --playlist")
     root = tk.Tk()
     try:
         evidence = load_cases(args.evidence) if args.evidence else None
-        Showcase(root, args.fixture, evidence, playlist=args.playlist, original_urls=args.original_urls)
+        Showcase(root, args.fixture, evidence, original_urls=args.original_urls)
     except (OSError, ValueError, KeyError, TypeError) as error:
         root.destroy()
         parser.exit(1, f"{parser.prog}: {error}\n")
