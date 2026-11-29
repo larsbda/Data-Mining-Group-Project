@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI3602 Showcase — Real-Time Coordination &amp; Privacy Risk Detection on Reddit</title>
+<style>
+  :root {
+    --bg: #111821;
+    --panel: #192430;
+    --panel-hi: #213040;
+    --border: #31465b;
+    --text: #edf3f9;
+    --muted: #acbfd1;
+    --mint: #82e2c1;
+    --amber: #f4bb73;
+    --blue: #9bbaff;
+    --coral: #ff7b72;
+    --purple: #c297ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: #0a0f15;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+  }
+  .deck {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .slide {
+    display: none;
+    width: min(1280px, 96vw);
+    height: min(720px, 92vh);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 42px 52px 56px;
+    position: relative;
+    flex-direction: column;
+    justify-content: space-between;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  }
+  .slide.active { display: flex; }
+  .eyebrow {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--mint);
+    margin-bottom: 8px;
+  }
+  h1 {
+    font-size: 42px;
+    line-height: 1.12;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-bottom: 16px;
+  }
+  h2 {
+    font-size: 28px;
+    line-height: 1.18;
+    font-weight: 750;
+    letter-spacing: -0.015em;
+    margin-bottom: 14px;
+  }
+  .subtitle {
+    font-size: 18px;
+    line-height: 1.48;
+    color: var(--muted);
+    max-width: 920px;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+  }
+  .card.mint { border-top: 3px solid var(--mint); }
+  .card.amber { border-top: 3px solid var(--amber); }
+  .card.blue { border-top: 3px solid var(--blue); }
+  .card.coral { border-top: 3px solid var(--coral); }
+  .card.purple { border-top: 3px solid var(--purple); }
+  .card h3 {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 7px;
+    color: var(--text);
+  }
+  .card p, .card li {
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .card ul { padding-left: 18px; margin-top: 4px; }
+  .card li + li { margin-top: 4px; }
+  .stat {
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1.1;
+    margin-bottom: 6px;
+  }
+  .stat.mint { color: var(--mint); }
+  .stat.amber { color: var(--amber); }
+  .stat.blue { color: var(--blue); }
+  .stat.coral { color: var(--coral); }
+  .chart-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    margin: 6px 0 12px;
+  }
+  .chart-wrap img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+  .pipeline {
+    display: grid;
+    grid-template-columns: 1fr 28px 1fr 28px 1.25fr 28px 1fr;
+    align-items: stretch;
+    gap: 6px;
+    margin: 18px 0;
+  }
+  .arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--mint);
+  }
+  .step-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--panel-hi);
+    color: var(--mint);
+    margin-bottom: 8px;
+  }
+  .pill {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--muted);
+    margin-right: 8px;
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.9em;
+    background: #0d141c;
+    color: var(--mint);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .footer {
+    position: absolute;
+    left: 52px;
+    right: 52px;
+    bottom: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted);
+    border-top: 1px solid #223244;
+    padding-top: 10px;
+  }
+  .controls {
+    position: fixed;
+    right: 20px;
+    bottom: 14px;
+    display: flex;
+    gap: 8px;
+    z-index: 20;
+  }
+  .controls button {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .controls button:hover { background: var(--panel-hi); }
+
+  @media print {
+    @page { size: 1280px 720px; margin: 0; }
+    html, body { background: var(--bg); overflow: visible; height: auto; }
+    .deck { display: block; width: auto; height: auto; }
+    .slide {
+      display: flex !important;
+      width: 1280px;
+      height: 720px;
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
+      page-break-after: always;
+      break-after: page;
+    }
+    .controls { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="deck">
+
+  <!-- SLIDE 1: Title -->
+  <section class="slide active">
+    <div>
+      <div class="eyebrow">AI3602 Data Mining · Final Project Showcase · Dec 1, 2026</div>
+      <h1>Real-Time Detection of Coordinated Accounts &amp; Privacy Risks on Reddit</h1>
+      <p class="subtitle">
+        One streaming replay and audit system combining two risk-control problems: flagging accounts that repeatedly share the same links in tight windows, and catching personal email/phone disclosures with context-aware redaction.
+      </p>
+      <div style="margin-top: 22px;">
+        <span class="pill">Streaming Data Algorithms</span>
+        <span class="pill">Privacy Protection</span>
+        <span class="pill">100% Offline &amp; Stdlib-Only</span>
+        <span class="pill">42 Passing Unit Tests</span>
+      </div>
+    </div>
+
+    <div class="grid-4">
+      <div class="card mint">
+        <div class="stat mint">1,496</div>
+        <h3>Real Sharing Archive</h3>
+        <p>4 subreddits (July 5–9, 2024): 50 shared URLs, 3 cross-subreddit story groups, 0 repeat-sharing pairs.</p>
+      </div>
+      <div class="card blue">
+        <div class="stat blue">27</div>
+        <h3>Archive Stress Trials</h3>
+        <p>Planted pairs replayed inside real traffic to quantify the 1-link vs. 2-link precision-recall trade-off.</p>
+      </div>
+      <div class="card amber">
+        <div class="stat amber">199×</div>
+        <h3>Shuffle Null Controls</h3>
+        <p>Subreddit-day vs. publisher-matched shuffles separate genuine signals from niche-domain artifacts.</p>
+      </div>
+      <div class="card coral">
+        <div class="stat coral">8,803</div>
+        <h3>Privacy Audit Posts</h3>
+        <p>7 tech-support subreddits screened; context rules suppress 13/71 matches before human review.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Companion slides for live demo (<code>python3 -m demo.showcase</code>)</span>
+      <span>1 / 7 · Use ← → keys · F fullscreen · Cmd+P for PDF</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 2: Architecture -->
+  <section class="slide">
+    <div>
+      <div class="eyebrow">System Design</div>
+      <h2>Unified Single-Pass Streaming Pipeline</h2>
+      <p class="subtitle">
+        Both detectors consume the exact same normalized UTC post record (<code>post_id</code>, <code>author_id</code>, <code>timestamp</code>, <code>subreddit</code>, <code>text</code>, <code>urls</code>) one event at a time, with zero network calls during replay.
+      </p>
+    </div>
+
+    <div class="pipeline">
+      <div class="card blue">
+        <span class="step-tag">1 · INGEST</span>
+        <h3>Arctic Shift &amp; Fixtures</h3>
+        <p><code>src/import_arctic.py</code> deduplicates bounded API windows, aliases authors, and normalizes URLs.</p>
+        <p style="margin-top:8px;">Synthetic fixtures test known bursts, syndication, and obfuscated PII.</p>
+      </div>
+      <div class="arrow">→</div>
+      <div class="card mint">
+        <span class="step-tag">2 · REPLAY</span>
+        <h3>UTC Event Stream</h3>
+        <p><code>src/stream.py</code> emits timestamp-ordered posts using event time (decoupled from screen speed).</p>
+        <p style="margin-top:8px;">Resettable &amp; deterministic for live showcase verification.</p>
+      </div>
+      <div class="arrow">→</div>
+      <div class="card amber">
+        <span class="step-tag">3 · DUAL DETECTORS</span>
+        <h3>Coordination + Privacy</h3>
+        <ul>
+          <li><strong>Coordination:</strong> sliding-window account graph (≤5s gap, ≥2 distinct URLs in 60s) → connected groups + evidence.</li>
+          <li><strong>Privacy:</strong> regex + context cues suppress public support emails, examples, and order IDs; masks recognized spans.</li>
+        </ul>
+      </div>
+      <div class="arrow">→</div>
+      <div class="card purple">
+        <span class="step-tag">4 · AUDIT &amp; UI</span>
+        <h3>Showcase &amp; Calibration</h3>
+        <p><code>demo/showcase.py</code> renders live graph, edge post inspector, rule trade-offs, and redacted timeline.</p>
+        <p style="margin-top:8px;">Offline shuffle calibration &amp; blinded 2-reviewer packets validate findings.</p>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="card">
+        <h3>Why Event-Time Windows?</h3>
+        <p>Detection windows use original post timestamps, so speeding up playback 10× on screen never alters alerts.</p>
+      </div>
+      <div class="card">
+        <h3>Why Offline Calibration?</h3>
+        <p>Real archives lack pair-level ground truth; planted stress trials + shuffle baselines expose failure modes honestly.</p>
+      </div>
+      <div class="card">
+        <h3>Privacy-First Demo Design</h3>
+        <p>Raw archive handles/IDs stay local. Public replays alias accounts and redact emails, phones, URLs, handles, and IPs.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Architecture · <code>src/stream.py</code> · <code>src/coordination.py</code> · <code>src/privacy.py</code></span>
+      <span>2 / 7</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 3: 60-Second Live Demo Walkthrough -->
+  <section class="slide">
+    <div>
+      <div class="eyebrow">Live Demo Guide</div>
+      <h2>The 60-Second Interactive Walkthrough</h2>
+      <p class="subtitle">
+        Launch <code>python3 -m demo.showcase</code> to step through four connected scenes — starting with real Reddit traffic, comparing frozen rules, testing a null control, and auditing privacy disclosures.
+      </p>
+    </div>
+
+    <div class="grid-2" style="margin: 12px 0; flex: 1; align-content: center;">
+      <div class="card mint">
+        <span class="step-tag">SCENE 1 · 25 SECONDS</span>
+        <h3>Real Sharing Map (4 Subreddits · 1,496 Posts)</h3>
+        <ul>
+          <li>Watch 724 accounts form <strong>3 cross-subreddit story groups</strong> across r/news, r/worldnews, r/technology, r/technews.</li>
+          <li><strong>Key fact:</strong> 50 distinct URLs shared by multiple accounts, yet <strong>0 pairs</strong> shared ≥2 distinct URLs — even ignoring timing.</li>
+          <li>Click any edge → <strong>Inspect posts</strong> side by side, then open <strong>Compare link rules</strong>.</li>
+        </ul>
+      </div>
+      <div class="card amber">
+        <span class="step-tag">SCENE 2 · 15 SECONDS</span>
+        <h3>Real Archive Lead (230 Posts · Null Control)</h3>
+        <ul>
+          <li>Highlights a real domain-sharing pair (4 distinct articles from one publisher) from the 2019 Secondary Infektion sample.</li>
+          <li>Subreddit-day shuffle: beaten in only <strong>1/199</strong> trials (looks unusual).</li>
+          <li>Click <strong>Reveal publisher control</strong>: same pair ties in <strong>199/199</strong> runs — showing why control design matters.</li>
+        </ul>
+      </div>
+      <div class="card blue">
+        <span class="step-tag">SCENE 3 · 10 SECONDS</span>
+        <h3>Live Alert + Redaction (Synthetic Fixture)</h3>
+        <ul>
+          <li>Demonstrates repeated sharing by <code>ash</code>, <code>birch</code>, and <code>cedar</code> triggering a live connected-component alert.</li>
+          <li>Simultaneously catches and redacts a personal email disclosure in real time while leaving surrounding text readable.</li>
+        </ul>
+      </div>
+      <div class="card coral">
+        <span class="step-tag">SCENE 4 · 10 SECONDS</span>
+        <h3>Real Privacy Audit (8,803 Tech-Support Posts)</h3>
+        <ul>
+          <li>Replays the August 2024 follow-up across 7 technical-support subreddits.</li>
+          <li>Click timeline marks to inspect why <strong>13/71</strong> pattern matches were suppressed by context cues vs. <strong>58</strong> retained candidates.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Live demo runs 100% offline from <code>data/interim/</code></span>
+      <span>3 / 7</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 4: Archive Stress Test -->
+  <section class="slide">
+    <div>
+      <div class="eyebrow">Coordination Evaluation · Real Traffic</div>
+      <h2>Rule Trade-Offs Under Real Archive Traffic (27 Planted Trials)</h2>
+    </div>
+
+    <div class="chart-wrap">
+      <img src="charts/01_archive_stress_tradeoff.png" alt="Archive stress test trade-off chart">
+    </div>
+
+    <div class="grid-3">
+      <div class="card coral">
+        <h3>1-Link Rule: High Recall, Collateral Flags</h3>
+        <p>Catches <strong>18/27</strong> planted pairs (tight + spaced), but generates <strong>15 mixed flags</strong> linking planted accounts to innocent archived users.</p>
+      </div>
+      <div class="card mint">
+        <h3>2-Link Rule: Zero Collateral Flags</h3>
+        <p>Catches <strong>9/9</strong> tight pairs with <strong>0 mixed</strong> and <strong>0 archive-only</strong> flags — trading recall on spaced/delayed rounds for clean alerts.</p>
+      </div>
+      <div class="card amber">
+        <h3>Time-Weighted Cutoff Limit</h3>
+        <p>Catches 10/10 pairs on single-author articles, but <strong>0/8</strong> on popular multi-author stories where downweighting drops scores below 0.5.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Source: <code>data/interim/showcase-four-subreddits.evaluation.json</code></span>
+      <span>4 / 7</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 5: Synthetic Holdout -->
+  <section class="slide">
+    <div>
+      <div class="eyebrow">Coordination Evaluation · Controlled Holdout</div>
+      <h2>Synthetic Benchmarks: Precision, Recall &amp; Alert Latency</h2>
+    </div>
+
+    <div class="chart-wrap">
+      <img src="charts/02_synthetic_holdout.png" alt="Synthetic holdout evaluation chart">
+    </div>
+
+    <div class="grid-3">
+      <div class="card blue">
+        <h3>Frozen Threshold Selection</h3>
+        <p>Posting gap (2s / 5s / 10s) tuned strictly on 3 dev scenarios → <strong>5 seconds</strong> selected for all three live rules before scoring 8 holdout cases.</p>
+      </div>
+      <div class="card mint">
+        <h3>False-Alarm Drop: 15 → 10 → 2</h3>
+        <p>Requiring two distinct shared URLs cuts false pair flags by <strong>87%</strong> vs. timing-only (raising Pair F1 from 37.0% to 61.5%).</p>
+      </div>
+      <div class="card amber">
+        <h3>Latency &amp; Remaining Confounds</h3>
+        <p>Median first-alert delay grows from <strong>2s → 35s</strong> (waiting for a 2nd story). Benign scheduled syndication still triggers 2 false flags.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Reproducible via <code>python3 -m src.evaluate</code></span>
+      <span>5 / 7</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 6: Shuffle Controls -->
+  <section class="slide">
+    <div>
+      <div class="eyebrow">Statistical Calibration · Historical Benchmarks</div>
+      <h2>Why Null Controls Matter in Real Reddit Archives</h2>
+    </div>
+
+    <div class="chart-wrap">
+      <img src="charts/03_shuffle_controls.png" alt="Shuffle controls calibration chart">
+    </div>
+
+    <div class="grid-2">
+      <div class="card amber">
+        <h3>The Publisher-Control Lesson</h3>
+        <p>In the 230-post Secondary Infektion sample, two non-cohort accounts shared 4 articles from one domain. A subreddit-day shuffle flags it (<strong>1/199</strong>), but holding publisher counts fixed makes the exact same pair tie <strong>199/199</strong> times.</p>
+      </div>
+      <div class="card blue">
+        <h3>Historical Influence-Op Reality Check</h3>
+        <p>On Reddit's published 2015–2018 IRA cohort (947 posts), live rules flagged <strong>0 pairs</strong>; ignoring timing, one cohort pair shared two links separated by 2.5 hours and 10 days (beaten in 91/199 shuffles).</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>Source: <code>src/calibrate_coordination.py</code> · <code>data/interim/showcase-real-lead.lead.json</code></span>
+      <span>6 / 7</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 7: Privacy Audit & Takeaways -->
+  <section class="slide">
+    <div>
+      <div class="eyebrow">Privacy Disclosure Audit · Takeaways</div>
+      <h2>Context Filtering Cuts Noise; Human Review Closes the Loop</h2>
+    </div>
+
+    <div class="chart-wrap">
+      <img src="charts/04_privacy_context_audit.png" alt="Privacy context filtering and archive audit chart">
+    </div>
+
+    <div class="grid-3">
+      <div class="card mint">
+        <h3>Context Filtering Impact</h3>
+        <p>Raises synthetic precision to <strong>100%</strong> on email and phone (removing support contacts &amp; order IDs) and suppresses <strong>13/71</strong> archive matches.</p>
+      </div>
+      <div class="card coral">
+        <h3>Honest Limitations</h3>
+        <p>Regex misses obfuscated contacts (<code>name [at] domain</code>) and non-contact PII (real names, street addresses); 58 candidates yielded 2 likely personal emails.</p>
+      </div>
+      <div class="card purple">
+        <h3>Blinded Validation Workflow</h3>
+        <p><code>demo/privacy_review.py</code> generates randomized 43-case blinded packets (15 flagged, 13 suppressed, 15 unmatched) for 2-reviewer Cohen's κ auditing.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span>AI3602 Data Mining · Questions &amp; Live Demo Walkthrough</span>
+      <span>7 / 7</span>
+    </div>
+  </section>
+
+</div>
+
+<div class="controls">
+  <button onclick="go(-1)">← Prev</button>
+  <button onclick="go(1)">Next →</button>
+  <button onclick="toggleFull()">Fullscreen (F)</button>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  let idx = 0;
+  function show(n) {
+    idx = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+  }
+  function go(delta) { show(idx + delta); }
+  function toggleFull() {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+    else if (e.key === 'Home') { e.preventDefault(); show(0); }
+    else if (e.key === 'End') { e.preventDefault(); show(slides.length - 1); }
+    else if (e.key === 'f' || e.key === 'F') { toggleFull(); }
+  });
+</script>
+</body>
+</html>
