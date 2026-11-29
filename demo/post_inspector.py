@@ -11,16 +11,15 @@ class PostComparison:
     title: str
     accounts: tuple[str, str]
     columns: tuple[str, str]
-    urls: tuple[str, ...] = ()
 
 
-def _panel(parent: tk.Widget, *, height: int = 14) -> tk.Text:
+def _panel(parent: tk.Widget) -> tk.Text:
     container = ttk.Frame(parent)
     container.pack(fill="both", expand=True)
     style = ttk.Style(parent)
     background = style.lookup("Panel.TLabel", "background")
     foreground = style.lookup("Panel.TLabel", "foreground")
-    text = tk.Text(container, wrap="word", width=38, height=height, padx=12, pady=12, borderwidth=0,
+    text = tk.Text(container, wrap="word", width=38, height=14, padx=12, pady=12, borderwidth=0,
                    highlightthickness=0, font="TkDefaultFont", background=background, foreground=foreground)
     scrollbar = ttk.Scrollbar(container, orient="vertical", command=text.yview)
     text.configure(yscrollcommand=scrollbar.set)
@@ -62,20 +61,12 @@ def show_comparisons(parent: tk.Tk, comparisons: list[PostComparison]) -> None:
         headers.append(header)
         panels.append(_panel(column))
     row.rowconfigure(0, weight=1)
-    links = ttk.Frame(outer)
-    ttk.Label(links, text="Original URLs observed in the archive").pack(anchor="w")
-    link_text = _panel(links, height=4)
 
     def update(_event: tk.Event | None = None) -> None:
         item = comparisons[choices.current()]
         for label, panel, account, text in zip(headers, panels, item.accounts, item.columns):
             label.configure(text=account)
             _write(panel, text)
-        if item.urls:
-            links.pack(fill="x", pady=(8, 0))
-            _write(link_text, "\n".join(item.urls))
-        else:
-            links.pack_forget()
 
     choices.current(0)
     choices.bind("<<ComboboxSelected>>", update)

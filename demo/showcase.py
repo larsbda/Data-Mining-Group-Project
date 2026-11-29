@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 from tkinter import ttk
 
-from src.coordination import Match, Pair, connected_groups
+from src.coordination import Match, Pair, connected_groups, normalize_url
 from src.stream import Post, load_posts
 
 from .evidence_view import duration, open_evidence_view
@@ -40,11 +40,12 @@ LEAD_COLOR = "#ffc283"
 LINE = "#354b60"
 ACCOUNT_DOT = "#40556b"
 RECENT_DOT = "#a1c5ef"
+ARCHIVE_STORY_PREFIX = "story.example/archive/"
 
 
 class Showcase:
     def __init__(self, root: tk.Tk, fixture: Path | None = None, evidence: list[EvidenceCase] | None = None,
-                 *, playlist: bool = False, original_urls: bool = False) -> None:
+                 *, playlist: bool = False, original_urls: bool = True) -> None:
         self.root = root
         self.evidence_cases = evidence
         self.evidence_window: tk.Toplevel | None = None
@@ -219,7 +220,11 @@ class Showcase:
         self.audit_items: dict[int, int] = {}
         self.panel_title.configure(text="Privacy audit" if self.findings is not None else "Account graph")
         lookup = fixture.with_suffix(".urls.json")
-        self.url_lookup = json.loads(lookup.read_text(encoding="utf-8")) if self.original_urls and lookup.is_file() else {}
+        urls = {}
+        if self.original_urls and self.findings is None and lookup.is_file():
+            urls = json.loads(lookup.read_text(encoding="utf-8"))
+        self.post_urls = urls.get("posts", {})
+        self.story_urls = {} if "posts" in urls else urls
         previews = fixture.with_suffix(".posts.json")
         self.post_previews = json.loads(previews.read_text(encoding="utf-8")) if previews.is_file() else {}
         self.session = ReplaySession(posts)
@@ -388,7 +393,7 @@ class Showcase:
             self.evidence.set("Click a timeline mark or double-click a stream row to read the redacted post.")
             return
         if lead and lead_selected and self.lead_posts:
-            lines = ["Archive review lead · One publisher"]
+            lines = ["Archive review lead · Different articles from one publisher"]
             for account, articles in zip(lead.pair, lead.articles):
                 displayed = ", ".join(articles[:4])
                 if len(articles) > 4:
@@ -448,7 +453,7 @@ class Showcase:
     def _gap(first: Post, second: Post) -> str:
         return duration((second.timestamp - first.timestamp).total_seconds())
 
-    def _post_preview(self, post: Post) -> str:
+    def _post_preview(self, post: Post, *, evidence: tuple[str, ...] = ()) -> str:
         if self.archive_mode:
             elapsed = int((post.timestamp - self.session.posts[0].timestamp).total_seconds())
             when = f"Replay +{self._clock(elapsed)}"
@@ -459,7 +464,26 @@ class Showcase:
         preview = self.post_previews.get(post.post_id, post.text)
         if self.findings is None and post.post_id.startswith("archive-") and post.post_id not in self.post_previews:
             preview = f"Archived text unavailable.\n{preview}"
-        return f"{metadata}\n\n{preview}"
+        return "\n\n".join((metadata, *self._evidence_links(post, evidence), preview))
+
+    def _evidence_links(self, post: Post, evidence: tuple[str, ...]) -> list[str]:
+        if not self.original_urls or not evidence:
+            return []
+        blocks = []
+        posted = self.post_urls.get(post.post_id, {})
+        for url in post.urls:
+            key = normalize_url(url)
+            if key is None or key not in evidence:
+                continue
+            if key.startswith(ARCHIVE_STORY_PREFIX):
+                story = key.removeprefix(ARCHIVE_STORY_PREFIX)
+                if story in posted:
+                    blocks.append("\n".join((f"Story {story} · Posted URL", *posted[story])))
+                elif story in self.story_urls:
+                    blocks.append("\n".join((f"Story {story} · Observed URL variants", *self.story_urls[story])))
+            else:
+                blocks.append(f"Posted URL\n{url}")
+        return blocks
 
     def inspect_posts(self) -> None:
         pair = self.selected_pair
@@ -468,13 +492,13 @@ class Showcase:
         self._pause()
         self._update_controls()
         if self.lead and self.lead_posts and self.session.finished and pair == self.lead.pair:
-            first, second = self.lead_posts
             separator = "\n\n────────────────────\n\n"
-            urls = tuple(url for story in sorted(set().union(*self.lead.articles))
-                         for url in self.url_lookup.get(story, ()))
+            columns = []
+            for posts, articles in zip(self.lead_posts, self.lead.articles):
+                evidence = tuple(f"{ARCHIVE_STORY_PREFIX}{story}" for story in articles)
+                columns.append(separator.join(self._post_preview(post, evidence=evidence) for post in posts))
             show_comparisons(self.root, [PostComparison(
-                "Different articles · same publisher", pair,
-                (separator.join(map(self._post_preview, first)), separator.join(map(self._post_preview, second))), urls,
+                "Different articles · same publisher", pair, (columns[0], columns[1]),
             )])
             return
 
@@ -486,12 +510,10 @@ class Showcase:
         show_comparisons(self.root, comparisons)
 
     def _compare_posts(self, pair: Pair, first: Post, second: Post, stories: tuple[str, ...]) -> PostComparison:
-        by_account = {post.author_id: self._post_preview(post) for post in (first, second)}
+        by_account = {post.author_id: self._post_preview(post, evidence=stories) for post in (first, second)}
         names = ", ".join(map(self._story_name, stories))
-        urls = tuple(url for story in stories if story.startswith("story.example/archive/")
-                     for url in self.url_lookup.get(story.rsplit("/", 1)[-1], ()))
         return PostComparison(f"{names} · {self._gap(first, second)} apart", pair,
-                              (by_account[pair[0]], by_account[pair[1]]), urls)
+                              (by_account[pair[0]], by_account[pair[1]]))
 
     def _overview_positions(self) -> dict[str, tuple[float, float]]:
         # Use first-appearance order and fixed coordinates so incoming nodes never move existing dots.
@@ -506,9 +528,10 @@ class Showcase:
 
     @staticmethod
     def _story_name(url: str) -> str:
-        if url.startswith("story.example/archive/"):
-            return f"Story {url.rsplit('/', 1)[-1]}"
-        return url.removeprefix("story.example/planted/").capitalize()
+        key = url.removeprefix("https://")
+        if key.startswith(ARCHIVE_STORY_PREFIX):
+            return f"Story {key.removeprefix(ARCHIVE_STORY_PREFIX)}"
+        return key.removeprefix("story.example/planted/").capitalize()
 
     def _draw_edges(self, positions: dict[str, tuple[float, float]], colors: dict[str, str]) -> None:
         for pair in self.edges:
@@ -698,7 +721,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, help="add a demo-safe replay JSONL file")
     parser.add_argument("--playlist", action="store_true", help="show the four prepared demos in sequence")
-    parser.add_argument("--original-urls", action="store_true", help="enable local inspection of a selected edge's original URLs")
+    parser.add_argument("--original-urls", action=argparse.BooleanOptionalAction, default=True,
+                        help="show posted URLs in the edge inspector when available (default: on)")
     parser.add_argument("--evidence", type=Path, help="add the archive evidence view using an aliased evidence export")
     args = parser.parse_args()
     if args.fixture and args.playlist:

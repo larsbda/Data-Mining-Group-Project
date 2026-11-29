@@ -1,7 +1,10 @@
+import json
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare
+from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare, save_original_urls
 from demo.session import ReplaySession
 from src.stream import Post
 
@@ -22,6 +25,24 @@ class ShowcaseReplayTests(unittest.TestCase):
         self.assertEqual(archive[0].urls, archive[1].urls)
         self.assertNotEqual(archive[0].subreddit, archive[1].subreddit)
         self.assertFalse(any("original" in post.to_json() or "real-user" in post.to_json() for post in archive))
+
+    def test_original_url_lookup_keeps_each_posts_variants_separate(self):
+        first_urls = ("https://www.example.org/story?utm_source=first", "https://example.org/story")
+        second_urls = ("https://example.org/story?utm_source=second",)
+        first = Post("one", "a", DEMO_START, "news", "", first_urls)
+        second = Post("two", "b", DEMO_START + timedelta(seconds=1), "news", "", second_urls)
+        prepared = prepare([second, first], [])
+
+        with TemporaryDirectory() as directory:
+            lookup = Path(directory) / "demo.urls.json"
+            save_original_urls(lookup, [second, first], prepared)
+            data = json.loads(lookup.read_text(encoding="utf-8"))
+
+        self.assertEqual(prepared[0].urls, prepared[1].urls)
+        self.assertEqual(data["posts"], {
+            prepared[0].post_id: {"0001": list(first_urls)},
+            prepared[1].post_id: {"0001": list(second_urls)},
+        })
 
     def test_planted_privacy_survives_export_and_is_masked_by_session(self):
         archive = Post("source", "real-user", DEMO_START, "archive", "discard this", ())

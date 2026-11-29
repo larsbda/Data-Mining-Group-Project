@@ -59,17 +59,19 @@ def prepare(background: list[Post], injection: list[Post], *, show_subreddits: b
 
 
 def save_original_urls(path: Path, originals: list[Post], prepared: list[Post]) -> None:
-    """Save the observed URL variants separately from the public replay."""
-    variants: dict[str, dict[str, None]] = {}
+    """Save the original URLs for each post and aliased story."""
+    posts = {}
     archive = (post for post in prepared if not is_planted(post))
     for original, display in zip(replay(originals), archive):
         local: dict[str, dict[str, None]] = {}
         for url in original.urls:
             if (key := normalize_url(url)) is not None:
                 local.setdefault(key, {})[url] = None
-        for alias, urls in zip(display.urls, local.values()):
-            variants.setdefault(alias.rsplit("/", 1)[-1], {}).update(urls)
-    path.write_text(json.dumps({story: list(urls) for story, urls in variants.items()}), encoding="utf-8")
+        if display.urls:
+            posts[display.post_id] = {
+                alias.rsplit("/", 1)[-1]: list(urls) for alias, urls in zip(display.urls, local.values())
+            }
+    path.write_text(json.dumps({"posts": posts}), encoding="utf-8")
 
 
 def save_post_previews(path: Path, originals: list[Post], prepared: list[Post]) -> None:
