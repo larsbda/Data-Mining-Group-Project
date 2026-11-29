@@ -19,6 +19,7 @@ from .prepare_lead import ArchiveLead
 from .prepare_replay import FIXTURES, is_planted
 from .privacy_audit import Finding, load_findings
 from .session import ReplayFrame, ReplaySession
+from .stress_results import StressComparison, show_stress_results
 
 
 SYNTHETIC_SCENARIOS = {
@@ -185,6 +186,7 @@ class Showcase:
         actions = ttk.Frame(graph_panel, style="Panel.TFrame")
         actions.pack(fill="x")
         self.inspect_button = ttk.Button(actions, text="Inspect posts", command=self.inspect_posts)
+        self.stress_button = ttk.Button(actions, text="Compare link rules", command=self.open_stress_results)
         self.publisher_button = ttk.Button(actions, text="Reveal publisher control", command=self.reveal_publisher_control)
 
     def next_scenario(self) -> None:
@@ -215,6 +217,11 @@ class Showcase:
         if self.scenario.get() == "Real privacy audit" and not audit.is_file():
             raise ValueError("the real privacy replay requires its .privacy.json sidecar")
         self.findings: dict[str, Finding] | None = load_findings(audit, posts) if audit.is_file() else None
+        self.sharing_totals: tuple[int, int] | None = None
+        self.stress_results = None
+        evaluation = fixture.with_suffix(".evaluation.json")
+        if self.findings is None and self.lead is None and evaluation.is_file():
+            self.stress_results = StressComparison.load(evaluation, len(posts))
         self.privacy_counts: Counter[str] = Counter()
         self.audit_markers: list[tuple[int, bool]] = []
         self.audit_items: dict[int, int] = {}
@@ -350,6 +357,8 @@ class Showcase:
     def _refresh_graph(self) -> None:
         if self.selected_pair not in self.edges and self.selected_pair not in self.session.stories.pair_posts:
             self.selected_pair = self.lead.pair if self.lead and self.session.finished else None
+        if self.session.finished and self.archive_mode and self.findings is None and self.lead is None and self.sharing_totals is None:
+            self.sharing_totals = self.session.stories.sharing_counts()
         self._show_evidence()
         self._draw_graph()
 
@@ -384,6 +393,10 @@ class Showcase:
         self.publisher_control_revealed = True
         self._refresh_graph()
 
+    def open_stress_results(self) -> None:
+        if self.stress_results is not None:
+            show_stress_results(self.root, self.stress_results)
+
     def _show_evidence(self) -> None:
         lead = self.lead
         lead_selected = lead is not None and self.session.finished and self.selected_pair == lead.pair
@@ -393,6 +406,10 @@ class Showcase:
             self.inspect_button.pack(side="left", padx=(0, 5), pady=(5, 0))
         else:
             self.inspect_button.pack_forget()
+        if self.session.finished and self.stress_results is not None:
+            self.stress_button.pack(side="left", pady=(5, 0))
+        else:
+            self.stress_button.pack_forget()
         if lead_selected and lead.publisher_matched is not None and not self.publisher_control_revealed:
             self.publisher_button.pack(side="left", pady=(5, 0))
         else:
@@ -421,10 +438,13 @@ class Showcase:
                     line += f" · {result.shufflable_posts}/{total} posts shufflable"
                 lines.append(line)
             if matched is not None:
-                lines.append("Lead remains unusual under both controls." if matched.unusual
-                             else "Lead falls within the publisher-matched baseline.")
+                if matched.same_pair_ties == matched.trials:
+                    lines.append("The same pair kept its score in every run. The publisher counts were held fixed.")
+                else:
+                    lines.append("Lead remains unusual under both controls." if matched.unusual
+                                 else "Lead falls within the publisher-matched baseline.")
             elif lead.publisher_matched is not None:
-                lines.append("Would this lead stay unusual if we preserve each account’s publisher mix?")
+                lines.append("Compare the score after holding publisher use fixed.")
             lines.append(f"{len(self.session.link_pairs)} live alert pairs")
             self.evidence.set("\n".join(lines))
             return
@@ -435,6 +455,10 @@ class Showcase:
                 self.evidence.set("\n".join([f"{' ↔ '.join(self.selected_pair)} · {len(stories)} shared URL(s)", *details]))
             elif self.lead:
                 self.evidence.set("The retrospective result appears when the archive finishes.")
+            elif self.sharing_totals is not None:
+                shared, repeated = self.sharing_totals
+                self.evidence.set(f"{shared:,} URLs shared by multiple accounts\n"
+                                  f"{repeated:,} account pairs shared two or more URLs")
             else:
                 overlap = self.session.stories.community_overlap.most_common(1)
                 if overlap:

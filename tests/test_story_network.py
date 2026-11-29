@@ -6,6 +6,16 @@ from src.stream import Post
 
 
 class StoryNetworkTests(unittest.TestCase):
+    def test_sharing_counts_include_pairs_without_a_drawn_edge(self):
+        graph = StoryNetwork()
+        events = [("a", "one"), ("b", "one"), ("c", "one"), ("d", "two"), ("b", "two"), ("c", "two")]
+        stamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
+        for index, (author, story) in enumerate(events):
+            graph.add(Post(str(index), author, stamp, "news", "", (f"https://example.org/{story}",)))
+
+        self.assertNotIn(("b", "c"), graph.pair_posts)
+        self.assertEqual(graph.sharing_counts(), (2, 1))
+
     def test_showcase_gap_uses_the_closest_observed_posts(self):
         story_graph = StoryNetwork()
         for index, (author, minute) in enumerate((("a", 0), ("b", 10), ("a", 11), ("b", 25))):

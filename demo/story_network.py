@@ -1,6 +1,7 @@
 """Incremental shared-URL structure for the showcase graph."""
 
 from collections import Counter, defaultdict
+from itertools import combinations
 
 from src.coordination import Pair, connected_groups, normalize_url
 from src.stream import Post
@@ -39,6 +40,14 @@ class StoryNetwork:
                     a, b = sorted((other, post.subreddit))
                     self.community_overlap[a, b] += 1
                 visited.add(post.subreddit)
+
+    def sharing_counts(self) -> tuple[int, int]:
+        """Count URLs shared by multiple accounts and pairs sharing at least two URLs."""
+        stories = [authors for authors in self._last_by_story.values() if len(authors) > 1]
+        shared_story_counts = Counter(author for authors in stories for author in authors)
+        pair_counts = Counter(pair for authors in stories
+                              for pair in combinations(sorted(a for a in authors if shared_story_counts[a] > 1), 2))
+        return len(stories), sum(count > 1 for count in pair_counts.values())
 
     def multi_story_groups(self) -> list[list[str]]:
         """Group accounts linked by shared URLs, excluding single-story components."""

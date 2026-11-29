@@ -71,6 +71,8 @@ The default playlist opens on the four-subreddit sharing map. Use **Next demo** 
 
 Click a link-sharing edge, then **Inspect posts** to compare the two accounts’ posts side by side. The selector shows the story and time between posts. Each column shows the original URL variant that account posted when a lookup is available. For a historical sharing edge this is the closest observed pair for each story. For an active alert it includes the pairs that triggered the alert. The archive lead shows each account’s links to different articles from the same publisher. The evidence panel shows the nearest cross-article gap.
 
+When the sharing map finishes, it counts URLs shared by multiple accounts and pairs that shared two or more URLs. If the evaluation file is available, **Compare link rules** opens the one-link and two-link results for the planted archive trials. [Generate the evaluation file](#stress-test-the-frozen-rules-in-archive-traffic)
+
 Generate a local `.posts.json` alongside each archive replay with `--save-post-previews` on `demo.prepare_replay` or `demo.prepare_lead` to include original post text with recognized identifiers masked. Add `--save-original-urls` to export the `.urls.json` lookup. The showcase shows those URLs by default. Older lookups show variants grouped by story. Re-export them to show exactly which variant each account posted. Launch with `--no-original-urls` to hide the original links. Keep both sidecars local.
 
 The privacy exporter automatically compiles the timeline markers, context decisions, and counts while scanning the archived text. The showcase plays back those results from the generated `.privacy.json` sidecar. Click a timeline mark to see why the detector retained or suppressed a match, or double-click a stream row to read its redacted title and body. The replay masks recognized contact spans, web links, Reddit handles, and IPv4-shaped strings. It aliases account names and keeps the surrounding prose. Automated masking can miss sensitive details such as names and street addresses. Keep the replay local and review the posts you plan to project.
@@ -111,7 +113,7 @@ The detector flagged no repeated-link account pairs on the unmodified 1,230-subm
 
 **Real sharing map** uses 1,496 archived posts from r/news, r/worldnews, r/technology, and r/technews from July 5–9, 2024, with a cap of 100 submissions per subreddit per UTC day. Each account sits in the subreddit where it has posted most often so far. An edge identifies accounts that posted the same normalized URL. Colored shared-story groups are connected components containing at least two distinct shared URLs. The strongest-overlap summary divides the number of shared URLs by the number of distinct URLs in either subreddit.
 
-The replay contains 724 accounts and three shared-story groups, all spanning multiple subreddits. The live detector flagged zero pairs. The largest observed URL overlap was r/technews and r/technology, with 29 shared URLs out of 459 distinct URLs across the two. The groups describe sharing patterns in this capped sample. They can form through independent reposting of the same news.
+The replay contains 724 accounts and three shared-story groups, all spanning multiple subreddits. In the full replay, 50 distinct URLs were shared by multiple accounts and zero account pairs shared two distinct URLs, even with timing ignored. The summary counts every pair, including pairs that are absent from the drawn graph because each story connects later sharers to its first observed sharer. The live detector flagged zero pairs. The largest observed URL overlap was r/technews and r/technology, with 29 shared URLs out of 459 distinct URLs across the two.
 
 To rebuild the replay, save the five daily Arctic Shift responses per subreddit, pass all responses to one `src.import_arctic` run, then export that normalized file using `demo.prepare_replay --archive-only --show-subreddits`.
 
@@ -210,12 +212,12 @@ The `temporal_archive` section scores the same scenarios after playback, using e
 ### Stress-test the frozen rules in archive traffic
 
 ```sh
-python -m src.evaluate --background data/interim/four-subreddit-archive.jsonl
+python -m src.evaluate --background data/interim/four-subreddit-archive.jsonl --output data/interim/showcase-four-subreddits.evaluation.json
 ```
 
 Each `archive_stress` report uses the settings selected on synthetic development data. For each UTC day, take a midpoint among archive posts with at least 93 seconds of observation left. Select two external article URLs already seen by that time from each available popularity group. The groups contain URLs shared by one archive account or by multiple archive accounts that day. Put two artificial accounts into three separate replays of the same day, sharing both articles at the same starting time. The timing profiles use offsets of 0/2/30/33 seconds for tight sharing, 0/16/34/52 for delayed sharing, and 0/2/90/93 for spaced rounds. Original archive records retain their timestamps, text, and authors.
 
-The 1,496-post archive supplied 27 trials across five days and nine trials per timing profile. Four days had two eligible multi-account articles at the anchor. Mixed pairs contain one artificial and one archived account. Archive-only pairs come from an untouched run for each day and retain unknown coordination labels.
+The 1,496-post archive supplied 27 trials across five days and nine trials per timing profile. Four days had two eligible multi-account articles at the anchor. Mixed pairs contain one artificial and one archived account. Archive-only pairs come from an untouched run for each day and retain unknown coordination labels. Keep the generated evaluation JSON alongside the prepared sharing-map replay to enable **Compare link rules**.
 
 | Rule | Tight pairs caught | Delayed pairs caught | Spaced pairs caught | Mixed pairs | Archive-only pairs |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -282,7 +284,7 @@ Prepare the archive lead for the default playlist with this command.
 python -m demo.prepare_lead data/interim/secondary-mixed.jsonl --save-original-urls --save-post-previews --output data/interim/showcase-real-lead.jsonl
 ```
 
-Keep the generated `.lead.json` beside the `.jsonl` replay. At the end, the amber edge links the two review candidates. Select **Reveal publisher control** to compare both shuffle results for the same posts. The subreddit-and-day shuffle matched or exceeded the lead in **1/199** trials with **229/230** posts in shufflable blocks. Matching publisher mix as well raised that count to **199/199** with **156/230** posts shufflable. The lead's score comes entirely from publisher overlap, which the second control preserves by construction. The reveal shows how much the original finding depends on the baseline. Re-export older `.lead.json` files to enable the reveal.
+Keep the generated `.lead.json` beside the `.jsonl` replay. At the end, the amber edge links the two review candidates. Under the subreddit-and-day shuffle, a different pair scored higher in **1/199** trials and the other 198 produced no eligible pair. Select **Reveal publisher control** to see the same pair tie its original score in **199/199** runs. The publisher-matched block contains four articles from one source and keeps each account's two posts from that source. Every assignment therefore gives the same domain-only score. The result illustrates which part of the evidence the shuffle holds fixed. Re-export older `.lead.json` files to include the same-pair tie count.
 
 ### Try the time-weighted archive prototype
 
@@ -318,9 +320,9 @@ python -m src.review_coordination data/interim/secondary-mixed.jsonl --cohort da
 
 ### The 60-second demo
 
-1. Ask visitors which of two bursts they would flag. Start with a viral link shared around the same time by many accounts. Switch to a replay where the same small group shares several different links in quick succession.
-2. As the second replay progresses, show links forming between accounts in a small graph. Click one edge to reveal which links the accounts shared, how often they did so, and how close together the posts were. Describe the alert as evidence of repeated behavior and leave intent open.
-3. Pause on a synthetic post that contains a contact detail. Show the detected category and the redacted preview. Close with one chart comparing coordination detection on the two kinds of bursts and one example the privacy detector gets wrong.
+1. Play **Real sharing map**. Ask how often the same two accounts share two distinct stories. When the replay finishes, point out the three colored groups, the 50 shared URLs, and the zero repeat-sharing pairs. Click one edge to show the posts behind it.
+2. Open **Compare link rules**. In 27 planted trials with the same archive traffic, the one-link rule caught 18 planted pairs and generated 15 mixed flags. The two-link rule caught nine planted pairs and generated zero mixed flags. Explain that a mixed flag links an artificial account to a real archived account.
+3. Use **Real archive lead** as a short follow-up on why the score ties when publisher use is held fixed. The remaining scenes let visitors try live redaction or explore the real privacy audit.
 
 ### Workstreams
 

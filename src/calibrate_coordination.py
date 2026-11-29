@@ -3,7 +3,7 @@
 import argparse
 import json
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -95,10 +95,13 @@ def compare_with_shuffles(
     """Rank pairs against the strongest pair in each matched shuffle."""
     blocks = _shuffle_blocks(posts, match_publishers=match_publishers)
     observed = rank_pairs(posts)
+    observed_ranks = {item.pair: item.rank for item in observed}
+    same_pair_ties: Counter[Pair] = Counter()
     null_best = []
     for shuffled in _shuffled_posts(posts, blocks, trials=trials, seed=seed):
         candidates = rank_pairs(shuffled)
         null_best.append(candidates[0].rank if candidates else (0, 0, 0))
+        same_pair_ties.update(item.pair for item in candidates if observed_ranks.get(item.pair) == item.rank)
 
     records = []
     for item in observed:
@@ -109,6 +112,7 @@ def compare_with_shuffles(
             "independent_text_matches": item.text_matches,
             "supporting_domains": item.domains,
             "max_distinct_articles_on_one_domain": item.domain_articles,
+            "same_pair_score_ties": same_pair_ties[item.pair],
             **_shuffle_statistics(exceedances, trials),
         }
         if cohort is not None:

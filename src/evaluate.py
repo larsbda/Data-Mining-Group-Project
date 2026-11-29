@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import partial
 from itertools import combinations
+from pathlib import Path
 from statistics import median
 from typing import Literal
 
@@ -243,8 +244,11 @@ def _score_privacy(use_context: bool) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--background", help="optional unlabeled archive replay JSONL for background counts and planted stress cases")
+    parser.add_argument("--background", type=Path, help="optional unlabeled archive replay JSONL for background counts and planted stress cases")
+    parser.add_argument("--output", type=Path, help="write the JSON report to this file")
     args = parser.parse_args()
+    if args.background and args.output and args.background.resolve() == args.output.resolve():
+        parser.error("the output file must differ from the background replay")
     try:
         background = load_posts(args.background) if args.background else None
     except (OSError, ValueError) as error:
@@ -273,7 +277,14 @@ def main() -> None:
         "patterns_only": _score_privacy(use_context=False),
         "with_context": _score_privacy(use_context=True),
     }
-    print(json.dumps(report, indent=2))
+    result = json.dumps(report, indent=2) + "\n"
+    if args.output is None:
+        print(result, end="")
+    else:
+        try:
+            args.output.write_text(result, encoding="utf-8")
+        except OSError as error:
+            parser.exit(1, f"{parser.prog}: {error}\n")
 
 
 if __name__ == "__main__":

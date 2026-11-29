@@ -18,6 +18,7 @@ class ShuffleSummary:
     equal_or_stronger: int
     trials: int
     shufflable_posts: int | None = None
+    same_pair_ties: int | None = None
 
     @property
     def unusual(self) -> bool:
@@ -25,7 +26,8 @@ class ShuffleSummary:
 
     @classmethod
     def from_report(cls, report: dict, row: dict) -> "ShuffleSummary":
-        return cls(row["shuffles_with_an_equal_or_stronger_pair"], report["trials"], report["posts_in_shufflable_blocks"])
+        return cls(row["shuffles_with_an_equal_or_stronger_pair"], report["trials"],
+                   report["posts_in_shufflable_blocks"], row["same_pair_score_ties"])
 
     def validate(self, total_posts: int) -> None:
         count, trials, coverage = self.equal_or_stronger, self.trials, self.shufflable_posts
@@ -33,6 +35,9 @@ class ShuffleSummary:
             raise ValueError("archive lead has invalid shuffle counts")
         if coverage is not None and (type(coverage) is not int or not 0 <= coverage <= total_posts):
             raise ValueError("archive lead has invalid shuffle coverage")
+        ties = self.same_pair_ties
+        if ties is not None and (type(ties) is not int or not 0 <= ties <= count):
+            raise ValueError("archive lead has invalid same-pair tie count")
 
 
 @dataclass(frozen=True)

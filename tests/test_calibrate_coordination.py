@@ -50,6 +50,7 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual(matched["posts_in_shufflable_blocks"], 4)
         candidate, = matched["candidates"]
         self.assertEqual(candidate["shuffles_with_an_equal_or_stronger_pair"], 8)
+        self.assertEqual(candidate["same_pair_score_ties"], 8)
 
     def test_temporal_score_uses_one_closest_gap_per_article_and_downweights_popular_articles(self):
         posts = _archive([("a", 0, "one"), ("a", 0, "one"), ("b", 0, "one"), ("c", 0, "one"),
