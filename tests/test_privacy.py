@@ -1,6 +1,6 @@
 import unittest
 
-from src.privacy import scan
+from src.privacy import ContactContext, scan
 
 
 class PrivacyScanTests(unittest.TestCase):
@@ -37,3 +37,22 @@ class PrivacyScanTests(unittest.TestCase):
 
         self.assertEqual([alert.category for alert in result.alerts], ["email"])
         self.assertEqual(result.redacted_text, "My email is [EMAIL REDACTED].")
+
+    def test_bare_digit_runs_require_phone_context_but_are_still_masked(self):
+        cases = (("num_blocks = 2025550142", False), ("Call me at 2025550142.", True), ("Phone: 2025550142", True))
+        for text, expected_alert in cases:
+            with self.subTest(text=text):
+                result = scan(text)
+                self.assertEqual(bool(result.alerts), expected_alert)
+                self.assertIn("[PHONE REDACTED]", result.redacted_text)
+        self.assertEqual(scan("2025550142").matches[0].context, ContactContext.DIGITS)
+        self.assertTrue(scan("2025550142", use_context=False).alerts)
+
+    def test_example_cues_and_domains_only_suppress_matching_addresses(self):
+        text = ("Our website would be like samples.example. Later we would use admin@samples.example. "
+                "A username might be, e.g., first.last@another.example. My email is fern@another.example.")
+        result = scan(text)
+        self.assertEqual([match.context for match in result.matches],
+                         [ContactContext.EXAMPLE, ContactContext.EXAMPLE, ContactContext.PERSONAL])
+        self.assertEqual(len(result.alerts), 1)
+        self.assertEqual(result.redacted_text.count("[EMAIL REDACTED]"), 3)

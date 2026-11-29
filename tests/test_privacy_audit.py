@@ -2,6 +2,7 @@ import unittest
 from datetime import datetime, timezone
 
 from demo.privacy_audit import prepare_audit
+from src.privacy import ContactContext
 from src.stream import Post
 
 
@@ -26,6 +27,17 @@ class PrivacyAuditTests(unittest.TestCase):
         timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
         posts = [Post("raw-id", "raw-account", timestamp, "techsupport",
                       "Visit https://example.org/?id=contact@example.org&code=secret, then start over.", ())]
-        exported, _ = prepare_audit(posts)
+        exported, findings = prepare_audit(posts)
 
         self.assertEqual(exported[0].text, "Visit [LINK REDACTED], then start over.")
+        self.assertEqual(findings["archive-1"].alerts, ("email",))
+        self.assertEqual(findings["archive-1"].contexts, (ContactContext.URL,))
+
+    def test_suppressed_numeric_candidate_stays_in_the_audit(self):
+        timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
+        posts = [Post("raw-id", "raw-account", timestamp, "sysadmin", "2025550142 blocks available", ())]
+        exported, findings = prepare_audit(posts)
+
+        self.assertEqual(exported[0].text, "[PHONE REDACTED] blocks available")
+        self.assertEqual(findings["archive-1"].alerts, ())
+        self.assertEqual(findings["archive-1"].contexts, (ContactContext.DIGITS,))

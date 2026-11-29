@@ -75,16 +75,24 @@ The Tkinter demo runs the bundled viral-burst and repeated-coordination fixtures
 python -m demo.showcase --playlist
 ```
 
-Use **Next demo** to move from the four-subreddit sharing map to the archive lead, the synthetic live alert and redaction, and the real privacy audit. Keep `showcase-four-subreddits.jsonl`, `showcase-real-lead.jsonl`, `showcase-real-lead.lead.json`, `showcase-privacy.jsonl`, and `showcase-privacy.privacy.json` in `data/interim/` on the showcase laptop. Play each scenario when ready.
+Use **Next demo** to move from the four-subreddit sharing map to the archive lead, the synthetic live alert and redaction, and the real privacy audit. Keep `showcase-four-subreddits.jsonl`, `showcase-real-lead.jsonl`, `showcase-real-lead.lead.json`, `showcase-privacy-expanded.jsonl`, and `showcase-privacy-expanded.privacy.json` in `data/interim/` on the showcase laptop. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. Play each scenario when ready.
 
 Click a link-sharing edge, then **Inspect posts** to compare the two accounts’ posts side by side. The selector shows the story and time between posts. For a historical sharing edge this is the closest observed pair for each story. For an active alert it includes the pairs that triggered the alert. The archive lead shows each account’s posts about different articles from the same publisher. The evidence panel shows the nearest cross-article gap.
 
 Generate a local `.posts.json` alongside each archive replay with `--save-post-previews` on `demo.prepare_replay` or `demo.prepare_lead` to include original post text with recognized identifiers masked. Add `--save-original-urls` to export the `.urls.json` lookup, then launch the showcase with `--original-urls` to show the observed URLs in the inspector. Keep both sidecars local. The timing, text, and links help reviewers decide whether an edge warrants a closer look.
 
-The real privacy audit screened 1,060 archived submissions from r/techsupport, r/sysadmin, and r/learnprogramming, sampled July 5–8, 2024 with up to 100 submissions per community per day. It raised possible-disclosure flags in five posts. Click a timeline mark or double-click a stream row to read the redacted title and body. The replay keeps the surrounding text, aliases account names, and masks recognized emails, phone numbers, web links, Reddit handles, and IPv4-shaped strings. Automated masking can miss sensitive details such as names and street addresses. Keep the replay local and review the posts you plan to project. To rebuild it, import saved Arctic Shift submissions responses with `title` and `selftext`, then run the audit export.
+The privacy exporter automatically compiles the timeline markers, context decisions, and counts while scanning the archived text. The showcase plays back those results from the generated `.privacy.json` sidecar. Click a timeline mark to see why the detector retained or suppressed a match, or double-click a stream row to read its redacted title and body. The replay masks recognized contact spans, web links, Reddit handles, and IPv4-shaped strings. It aliases account names and keeps the surrounding prose. Automated masking can miss sensitive details such as names and street addresses. Keep the replay local and review the posts you plan to project.
 
-```sh
-python -m demo.privacy_audit data/interim/privacy-archive.jsonl --output data/interim/showcase-privacy.jsonl
+### Prepare the expanded privacy replay
+
+The August 1–28, 2024 follow-up screened 8,803 unique submissions from r/techsupport, r/sysadmin, r/learnprogramming, r/webdev, r/HomeNetworking, r/Outlook, and r/Office365. It uses the same rules as the 1,060-post July pilot. Pattern matching selected 71 posts, and context rules suppressed 13. For evaluation, manual inspection of the 58 remaining detector candidates yielded two likely personal email exposures. One author included what they described as their own address in an email spoofing question. Another included an address they described as belonging to their personal account in a sign-in question. Account ownership and intent are unknown. The sample emphasizes technical support and email discussions, so these counts describe this sample.
+
+The import combines 112 bounded [Arctic Shift submissions responses](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#search), requesting `id,author,created_utc,subreddit,title,selftext` with an ascending sort and up to 100 results per window. For each community, use windows starting August 1, 8, 15, and 22 and additional one-day windows starting two, four, and six days after each date. Most of the four initial windows span seven days. The August 15 r/learnprogramming window spans one day. Import the saved `data/raw/privacy-expanded-*.json` responses together. The importer deduplicates overlapping windows.
+
+```powershell
+$privacyImportArgs = @(Get-ChildItem data/raw -Filter 'privacy-expanded-*.json' -File | Sort-Object Name | ForEach-Object { '--posts'; $_.FullName })
+python -m src.import_arctic @privacyImportArgs --output data/interim/privacy-expanded-archive.jsonl
+python -m demo.privacy_audit data/interim/privacy-expanded-archive.jsonl --output data/interim/showcase-privacy-expanded.jsonl
 ```
 
 ### Run the larger archive showcase
@@ -187,7 +195,7 @@ For demo integration, call `CoordinationDetector.update(post)` for each replayed
 python -m src.privacy demo/fixtures/coordination.jsonl
 ```
 
-The privacy CLI emits JSON alerts with a masked preview. For demo integration, call `scan(post.text)` from `src.privacy`. It returns contact spans in the original text, disclosure alerts, and a preview that masks every recognized contact, including context-suppressed matches. `--patterns-only` on the CLI or `scan(text, use_context=False)` in Python disables context filtering.
+The privacy CLI emits JSON review candidates with a masked preview and a reason. For demo integration, call `scan(post.text)` from `src.privacy`. It returns contact spans in the original text, disclosure alerts, and a preview that masks every recognized contact, including context-suppressed matches. The context rules suppress public contacts, illustrative addresses, reference numbers, and bare digit sequences without a phone cue. An unlabeled phone number written as plain digits can therefore be masked without raising an alert. `--patterns-only` on the CLI or `scan(text, use_context=False)` in Python disables context filtering.
 
 The patterns cover ordinary email addresses and North American phone numbers. Nearby wording helps distinguish personal disclosures from support contacts and order references. Use synthetic posts on the public demo screen because obfuscated details, other phone formats, and other categories of personal information can remain visible in the preview.
 

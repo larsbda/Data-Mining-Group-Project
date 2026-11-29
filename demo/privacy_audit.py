@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from src.privacy import scan
+from src.privacy import ContactContext, scan
 from src.stream import Post, load_posts, replay
 
 from .prepare_replay import prepare
@@ -16,6 +16,12 @@ from .redacted_text import redact_text
 class Finding:
     categories: tuple[str, ...]
     alerts: tuple[str, ...]
+    contexts: tuple[ContactContext, ...] = ()
+
+    @property
+    def decision(self) -> str:
+        status = "Detector candidate" if self.alerts else "Suppressed by context"
+        return " · ".join((status, *(context.value for context in self.contexts)))
 
 
 def load_findings(path: Path, posts: list[Post]) -> dict[str, Finding]:
@@ -28,7 +34,7 @@ def load_findings(path: Path, posts: list[Post]) -> dict[str, Finding]:
         categories, alerts = tuple(item["categories"]), tuple(item["alerts"])
         if key not in identifiers or not set(alerts) <= set(categories) <= {"email", "phone"}:
             raise ValueError("invalid privacy audit finding")
-        findings[key] = Finding(categories, alerts)
+        findings[key] = Finding(categories, alerts, tuple(ContactContext(context) for context in item.get("contexts", ())))
     return findings
 
 
@@ -40,7 +46,8 @@ def prepare_audit(posts: list[Post]) -> tuple[list[Post], dict[str, Finding]]:
         categories = tuple(sorted({match.category for match in result.matches}))
         alerts = tuple(sorted({match.category for match in result.alerts}))
         if categories:
-            findings[display.post_id] = Finding(categories, alerts)
+            contexts = tuple(sorted({match.context for match in result.matches}))
+            findings[display.post_id] = Finding(categories, alerts, contexts)
         safe.append(replace(display, text=redact_text(original.text, result), urls=()))
     return safe, findings
 
@@ -60,8 +67,9 @@ def main() -> None:
                            encoding="utf-8")
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
-    print(f"Reviewed {len(posts)} posts, found contact patterns in {len(findings)}, "
-          f"and raised {sum(bool(finding.alerts) for finding in findings.values())} possible-disclosure alerts.")
+    review = sum(bool(finding.alerts) for finding in findings.values())
+    print(f"Screened {len(posts)} posts. Context suppressed {len(findings) - review} of {len(findings)} "
+          f"pattern-matched posts and left {review} detector candidates.")
 
 
 if __name__ == "__main__":

@@ -57,14 +57,19 @@ class Showcase:
             self.scenarios[initial_scenario] = fixture
         if playlist:
             interim = FIXTURES.parent.parent / "data" / "interim"
+            privacy = interim / "showcase-privacy-expanded.jsonl"
+            pilot = interim / "showcase-privacy.jsonl"
+            expanded_ready = privacy.is_file() and privacy.with_suffix(".privacy.json").is_file()
+            if not expanded_ready and pilot.is_file() and pilot.with_suffix(".privacy.json").is_file():
+                privacy = pilot
             self.scenarios = {
                 "Real sharing map": interim / "showcase-four-subreddits.jsonl",
                 "Real archive lead": interim / "showcase-real-lead.jsonl",
                 "Live alert + redaction": SCENARIOS["Repeated coordination"],
-                "Real privacy audit": interim / "showcase-privacy.jsonl",
+                "Real privacy audit": privacy,
             }
             required = [*self.scenarios.values(), self.scenarios["Real archive lead"].with_suffix(".lead.json"),
-                        self.scenarios["Real privacy audit"].with_suffix(".privacy.json")]
+                        privacy.with_suffix(".privacy.json")]
             missing = [path.name for path in required if not path.is_file()]
             if missing:
                 raise ValueError(f"playlist files missing: {', '.join(missing)}")
@@ -315,11 +320,12 @@ class Showcase:
         planted = is_planted(post)
         summary = f"Planted · {preview}" if planted else preview
         finding = self.findings.get(post.post_id) if self.findings is not None else None
-        tags = ("disclosure",) if frame.privacy.alerts or (finding and finding.alerts) else ("planted",) if planted else ()
+        live_alerts = frame.privacy.alerts if self.findings is None else ()
+        tags = ("disclosure",) if live_alerts or (finding and finding.alerts) else ("planted",) if planted else ()
         timestamp = self._clock(self.session.elapsed_seconds) if self.archive_mode else post.timestamp.strftime("%H:%M:%S")
         self.feed.insert("", "end", iid=str(self.session.position), values=(timestamp, post.author_id, summary), tags=tags)
-        if frame.privacy.alerts:
-            categories = ", ".join(sorted({alert.category for alert in frame.privacy.alerts}))
+        if live_alerts:
+            categories = ", ".join(sorted({alert.category for alert in live_alerts}))
             self.privacy_status.set(f"Privacy alert · {post.author_id} · {categories}\n{preview}")
         if finding:
             self.privacy_counts["patterns"] += 1
@@ -334,7 +340,7 @@ class Showcase:
         if len(preview) > 160:
             preview = preview[:157].rsplit(" ", 1)[0] + "…"
         categories = ", ".join(finding.categories)
-        self.privacy_status.set(f"{label} · {post.subreddit} · {categories}\n{preview}")
+        self.privacy_status.set(f"{label} · {post.subreddit} · {categories}\n{finding.decision}\n{preview}")
 
     def _refresh_graph(self) -> None:
         if self.selected_pair not in self.edges and self.selected_pair not in self.session.stories.pair_posts:
@@ -364,7 +370,10 @@ class Showcase:
         self._update_controls()
         if (finding := self.findings.get(post.post_id)) is not None:
             self._show_audit_summary(post, finding, "Selected contact pattern")
-        show_redacted_post(self.root, self._post_preview(post))
+        preview = self._post_preview(post)
+        if finding is not None:
+            preview = f"{finding.decision}\n\n{preview}"
+        show_redacted_post(self.root, preview)
 
     def _show_evidence(self) -> None:
         lead = self.lead
@@ -674,8 +683,8 @@ class Showcase:
                                         fill=LEAD_COLOR if alerted else TEXT, width=3, activewidth=7)
             self.audit_items[marker] = position
 
-        summaries = (("Contact-pattern posts", counts["patterns"], TEXT),
-                     ("Possible disclosures", counts["alerts"], ACCENT),
+        summaries = (("Pattern-matched posts", counts["patterns"], TEXT),
+                     ("Detector candidates", counts["alerts"], ACCENT),
                      ("Suppressed by context", counts["suppressed"], MUTED))
         for index, (title, count, color) in enumerate(summaries):
             y = height * (0.45 + index * 0.15)
