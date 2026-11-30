@@ -6,7 +6,7 @@ import re
 from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from datetime import timedelta
-from itertools import groupby
+from itertools import combinations, groupby
 
 from .benchmark_coordination import resolve_cohort_authors
 from .coordination import Pair, normalize_url
@@ -27,6 +27,7 @@ class ReviewConfig:
     min_text_words: int = 6
     min_text_similarity: float = 0.8
     use_text: bool = True
+    rapid_link_hours: int | None = None
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,9 @@ def _independent_text_matches(pair: Pair, evidence: tuple[Evidence, ...]) -> int
     return len(left_matches)
 
 
-def _best_window(pair: Pair, matches: list[Evidence], window: timedelta) -> Candidate | None:
+def _best_window(
+    pair: Pair, matches: list[Evidence], window: timedelta, *, require_distinct_posts: bool,
+) -> Candidate | None:
     recent: deque[Evidence] = deque()
     best = None
     for end, group in groupby(matches, key=lambda item: item.later.timestamp):
@@ -107,6 +110,11 @@ def _best_window(pair: Pair, matches: list[Evidence], window: timedelta) -> Cand
             continue
 
         links = tuple(sorted({link for item in active for link in item.links}))
+        if require_distinct_posts and not any(
+            left.post_ids.isdisjoint(right.post_ids) and len(set(left.links + right.links)) >= 2
+            for left, right in combinations(active, 2)
+        ):
+            continue
         text_matches = _independent_text_matches(pair, active)
         if len(links) < 2 and text_matches < 2:
             combined = bool(links and text_matches) and any(
@@ -130,10 +138,14 @@ def review(posts: list[Post], config: ReviewConfig = ReviewConfig()) -> list[Can
         raise ValueError("author caps and minimum text length must be at least two")
     if not 0 < config.min_text_similarity <= 1:
         raise ValueError("minimum text similarity must be greater than zero and at most one")
+    if config.rapid_link_hours is not None and config.rapid_link_hours < 1:
+        raise ValueError("the rapid link gap must be at least one hour")
     ordered = list(replay(posts))
     window = timedelta(days=config.window_days)
+    rapid = timedelta(hours=config.rapid_link_hours) if config.rapid_link_hours is not None else None
     links = [{key for url in post.urls if (key := normalize_url(url)) is not None} for post in ordered]
-    text = [_shingles(post.text, config.min_text_words) if config.use_text else set() for post in ordered]
+    text = [_shingles(post.text, config.min_text_words) if config.use_text and rapid is None else set()
+            for post in ordered]
     feature_authors: dict[Feature, set[str]] = defaultdict(set)
     features = []
     for post, post_links, post_text in zip(ordered, links, text):
@@ -149,7 +161,7 @@ def review(posts: list[Post], config: ReviewConfig = ReviewConfig()) -> list[Can
     index: dict[Feature, deque[int]] = defaultdict(deque)
     evidence: dict[Pair, list[Evidence]] = defaultdict(list)
     for current, post in enumerate(ordered):
-        cutoff = post.timestamp - window
+        cutoff = post.timestamp - (window if rapid is None else min(window, rapid))
         neighbors: set[int] = set()
         keys = features[current] & usable_features
         for key in keys:
@@ -170,7 +182,10 @@ def review(posts: list[Post], config: ReviewConfig = ReviewConfig()) -> list[Can
                 first, second = sorted((earlier.author_id, post.author_id))
                 evidence[first, second].append(Evidence(earlier, post, shared, similarity if text_match else None))
 
-    candidates = [candidate for pair, matches in evidence.items() if (candidate := _best_window(pair, matches, window)) is not None]
+    candidates = [
+        candidate for pair, matches in evidence.items()
+        if (candidate := _best_window(pair, matches, window, require_distinct_posts=rapid is not None)) is not None
+    ]
     return sorted(candidates, key=lambda candidate: (-candidate.rank[0], -candidate.rank[1], candidate.pair))
 
 
@@ -201,8 +216,14 @@ def main() -> None:
     parser.add_argument("--cohort", help="optional cohort replay from the same source, matched by post ID")
     parser.add_argument("--window-days", type=int, default=ReviewConfig.window_days)
     parser.add_argument("--links-only", action="store_true", help="review rare links without text similarity")
+    parser.add_argument(
+        "--rapid-link-hours", type=int, help="require two distinct rare URLs shared within this gap on four posts",
+    )
     args = parser.parse_args()
-    config = ReviewConfig(window_days=args.window_days, use_text=not args.links_only)
+    config = ReviewConfig(
+        window_days=args.window_days, use_text=not (args.links_only or args.rapid_link_hours is not None),
+        rapid_link_hours=args.rapid_link_hours,
+    )
     try:
         posts = load_posts(args.fixture)
         cohort = None

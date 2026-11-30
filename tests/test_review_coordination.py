@@ -15,6 +15,17 @@ def _posts(events: list[tuple[str, int, str, str]]) -> list[Post]:
 
 
 class HistoricalReviewTests(unittest.TestCase):
+    def test_rapid_link_review_requires_four_posts_and_short_gaps(self):
+        config = ReviewConfig(rapid_link_hours=24)
+        events = [("a", 0, "one", ""), ("b", 1, "one", ""), ("a", 5, "two", ""), ("b", 6, "two", "")]
+        self.assertEqual(len(review(_posts(events), config)), 1)
+        self.assertEqual(review(_posts([*events[:-1], ("b", 7, "two", "")]), config), [])
+
+        a, b = _posts([("a", 0, "", ""), ("b", 0, "", "")])
+        links = ("https://example.org/one", "https://example.org/two")
+        two_posts = [Post(p.post_id, p.author_id, p.timestamp, p.subreddit, p.text, links) for p in (a, b)]
+        self.assertEqual(review(two_posts, config), [])
+
     def test_distinct_rare_links_need_one_shared_window(self):
         events = [("a", 0, "one", ""), ("b", 1, "one", ""), ("a", 5, "two", ""), ("b", 13, "two", "")]
         candidate, = review(_posts(events))

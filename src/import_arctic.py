@@ -1,4 +1,4 @@
-"""Convert saved Arctic Shift search responses to replay JSONL."""
+"""Convert saved Arctic Shift responses and ID-keyed Reddit archives to replay JSONL."""
 
 import argparse
 import json
@@ -49,9 +49,13 @@ def _shared_urls(text: str, destination: str, submission_id: str) -> tuple[str, 
 
 def _read_search_response(path: Path) -> list:
     response = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(response, dict) or not isinstance(response.get("data"), list):
-        raise ValueError(f"{path}: expected an Arctic Shift response with a data array")
-    return response["data"]
+    if isinstance(response, dict):
+        if isinstance(response.get("data"), list):
+            return response["data"]
+        if response and all(isinstance(row, dict) and row.get("id") == key for key, row in response.items()):
+            # The Dataverse archive includes records with unavailable communities.
+            return [row for row in response.values() if _text(row.get("subreddit"))]
+    raise ValueError(f"{path}: expected a data array or Reddit records keyed by ID")
 
 
 def convert(posts_path: Path | None, comments_path: Path | None) -> list[Post]:
@@ -102,8 +106,8 @@ def _convert_sources(sources: Iterable[tuple[Path, str]]) -> list[Post]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--posts", type=Path, action="append", default=[], help="saved posts/search JSON response (repeatable)")
-    parser.add_argument("--comments", type=Path, action="append", default=[], help="saved comments/search JSON response (repeatable)")
+    parser.add_argument("--posts", type=Path, action="append", default=[], help="saved submissions JSON (repeatable)")
+    parser.add_argument("--comments", type=Path, action="append", default=[], help="saved comments JSON (repeatable)")
     parser.add_argument("--output", type=Path, required=True, help="destination JSONL file")
     args = parser.parse_args()
     sources = [path.resolve() for path in (*args.posts, *args.comments)]
