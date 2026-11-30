@@ -6,6 +6,7 @@ import math
 import time
 import tkinter as tk
 from collections import Counter
+from itertools import islice, pairwise
 from pathlib import Path
 from tkinter import ttk
 
@@ -18,7 +19,7 @@ from .prepare_evidence import EvidenceCase, load_cases
 from .prepare_lead import ArchiveLead
 from .prepare_replay import FIXTURES, is_planted
 from .privacy_audit import Finding, load_findings
-from .session import ReplayFrame, ReplaySession
+from .session import ReplayClock, ReplayFrame, ReplaySession
 from .stress_results import StressComparison, show_stress_results
 
 
@@ -26,9 +27,12 @@ SYNTHETIC_SCENARIOS = {
     "Viral burst": FIXTURES / "viral.jsonl",
     "Repeated coordination": FIXTURES / "coordination.jsonl",
 }
-SPEED = 10
-ARCHIVE_TICKS = 160
-ARCHIVE_INTERVAL = 0.055
+LIVE_SPEED = 10
+ARCHIVE_SPEED = 8 * 3600
+MAX_ARCHIVE_IDLE_SECONDS = 0.8
+LONG_ARCHIVE_TARGET_SECONDS = 36
+CLOCK_REFRESH_MS = 40
+MAX_POSTS_PER_TICK = 160
 FEED_ROWS = 140
 CLUSTER_COLORS = ("#82e2c1", "#f4bb73", "#9bbaff")
 STORY_GROUP_COLORS = ("#4f91c7", "#9272bc", "#648c7c", "#a88163")
@@ -73,6 +77,8 @@ class Showcase:
             self.scenarios = {"Archive showcase": fixture}
         self.scenario = tk.StringVar(value=next(iter(self.scenarios)))
         self.status = tk.StringVar()
+        self.clock_display = tk.StringVar()
+        self.clock_caption = tk.StringVar()
         self.privacy_status = tk.StringVar()
         self.evidence = tk.StringVar()
         self.graph_legend = tk.StringVar()
@@ -84,9 +90,7 @@ class Showcase:
         self.recent_dots: set[str] = set()
         self.graph_view: tuple[int, int] | None = None
         self.timer: str | None = None
-        self.deadline = 0.0
-        self.remaining = 0.0
-        self.playing = False
+        self.clock = ReplayClock(speed=LIVE_SPEED, duration_seconds=0.0)
 
         root.title("Reddit replay | AI3602 showcase")
         screen_width, screen_height = root.winfo_screenwidth(), root.winfo_screenheight()
@@ -108,6 +112,8 @@ class Showcase:
         style.configure("Panel.TFrame", background=PANEL)
         style.configure("TLabel", background=BACKGROUND, foreground=TEXT, font=("TkDefaultFont", 11))
         style.configure("Title.TLabel", font=("TkDefaultFont", 26, "bold"))
+        style.configure("Clock.TLabel", foreground=ACCENT, font=("Consolas", 22, "bold"))
+        style.configure("ClockCaption.TLabel", foreground=MUTED, font=("TkDefaultFont", 9))
         style.configure("Muted.TLabel", foreground=MUTED)
         style.configure("Panel.TLabel", background=PANEL)
         style.configure("PanelTitle.TLabel", background=PANEL, font=("TkDefaultFont", 13, "bold"))
@@ -124,7 +130,13 @@ class Showcase:
     def _build(self) -> None:
         layout = ttk.Frame(self.root, padding=22)
         layout.pack(fill="both", expand=True)
-        ttk.Label(layout, text="Reddit replay", style="Title.TLabel").pack(anchor="w")
+        header = ttk.Frame(layout)
+        header.pack(fill="x")
+        ttk.Label(header, text="Reddit replay", style="Title.TLabel").pack(side="left")
+        time_display = ttk.Frame(header)
+        time_display.pack(side="right")
+        ttk.Label(time_display, textvariable=self.clock_caption, style="ClockCaption.TLabel").pack(anchor="e")
+        ttk.Label(time_display, textvariable=self.clock_display, style="Clock.TLabel", width=15, anchor="e").pack(anchor="e")
 
         controls = ttk.Frame(layout)
         controls.pack(fill="x", pady=(8, 12))
@@ -207,7 +219,6 @@ class Showcase:
 
     def reset(self, _event: tk.Event | None = None) -> None:
         self._pause()
-        self.remaining = 0
         fixture = self.scenarios[self.scenario.get()]
         posts = load_posts(fixture)
         sidecar = fixture.with_suffix(".lead.json")
@@ -236,8 +247,18 @@ class Showcase:
         self.post_previews = json.loads(previews.read_text(encoding="utf-8")) if previews.is_file() else {}
         self.session = ReplaySession(posts)
         self.lead_posts = self._find_lead_posts()
-        self.archive_mode = len(self.session.posts) > 80
-        self.batch_size = max(1, math.ceil(len(self.session.posts) / ARCHIVE_TICKS))
+        duration_seconds = self.session.duration_seconds
+        self.archive_mode = len(self.session.posts) > 80 or duration_seconds >= 3600
+        speed = ARCHIVE_SPEED if self.archive_mode else LIVE_SPEED
+        if self.archive_mode:
+            gaps = ((later.timestamp - earlier.timestamp).total_seconds() / speed
+                    for earlier, later in pairwise(self.session.posts))
+            estimated_seconds = sum(min(gap, MAX_ARCHIVE_IDLE_SECONDS) for gap in gaps)
+            if estimated_seconds > 60:
+                speed = math.ceil(duration_seconds / (LONG_ARCHIVE_TARGET_SECONDS * 3600)) * 3600
+        self.clock = ReplayClock(speed=speed, duration_seconds=duration_seconds)
+        pace = f"{speed // 3600} h/s" if self.archive_mode else f"{speed}×"
+        self.clock_caption.set(f"Replay time · {pace}")
         communities = Counter(post.subreddit for post in self.session.posts if not is_planted(post))
         self.primary_communities = tuple(community for community, _ in communities.most_common(2))
         self.community_count = len(communities)
@@ -252,77 +273,69 @@ class Showcase:
         self._update_controls()
 
     def _update_controls(self) -> None:
-        state = "Complete" if self.session.finished else "Playing" if self.playing else "Ready" if not self.session.position else "Paused"
+        state = "Complete" if self.session.finished else "Playing" if self.clock.running else "Ready" if not self.session.position else "Paused"
         count = f"{self.session.position:,}/{len(self.session.posts):,} posts"
-        pace = f"+{self._clock(self.session.elapsed_seconds)}" if self.archive_mode else f"{SPEED}×"
-        self.status.set(f"{state} · {count} · {pace}")
-        action = "Pause" if self.playing else "Replay" if self.session.finished else "Play"
+        self.status.set(f"{state} · {count}")
+        clock = self._clock(self.clock.elapsed_seconds)
+        if self.clock_display.get() != clock:
+            self.clock_display.set(clock)
+        action = "Pause" if self.clock.running else "Replay" if self.session.finished else "Play"
         self.play_button.configure(text=action)
 
     def toggle_play(self) -> None:
-        if self.playing:
+        if self.clock.running:
             self._pause()
         else:
             if self.session.finished:
                 self.reset()
             if not self.session.finished:
-                self.playing = True
-                self._schedule()
+                self.clock.resume(time.monotonic())
+                self._tick()
         self._update_controls()
 
     def _pause(self) -> None:
         if self.timer is not None:
             self.root.after_cancel(self.timer)
             self.timer = None
-            self.remaining = max(0, self.deadline - time.monotonic())
-        self.playing = False
-
-    def _schedule(self) -> None:
-        self.deadline = time.monotonic() + self.remaining
-        self.timer = self.root.after(round(self.remaining * 1000), self._tick)
+        self.clock.pause()
 
     def _tick(self) -> None:
         self.timer = None
-        self._advance(self.batch_size if self.archive_mode else 1)
-        if self.playing:
-            self._schedule()
-
-    def _advance(self, limit: int) -> None:
-        for index in range(limit):
-            next_post = self.session.next_post
-            if next_post is None:
-                break
-            planted = is_planted(next_post)
-            if planted and index:
-                break
-            frame = self.session.advance()
-            if frame is None:
-                break
+        now = time.monotonic()
+        next_offset = self.session.next_offset_seconds
+        if self.archive_mode and next_offset is not None:
+            skipped = self.clock.skip_idle_gap(now, last_post=self.session.elapsed_seconds, next_post=next_offset,
+                                               max_wait=MAX_ARCHIVE_IDLE_SECONDS)
+            if skipped:
+                self.clock_caption.set(f"Replay time · {self.clock.speed // 3600} h/s · Skipped {self._clock(skipped)} idle")
+        due = self.clock.target(now)
+        changed = False
+        for frame in islice(self.session.advance_until(due), MAX_POSTS_PER_TICK):
+            changed = True
             self._show_frame(frame)
-            if self.archive_mode and planted:
-                if frame.privacy.alerts:
-                    self._pause()
+            if self.archive_mode and is_planted(frame.post) and frame.privacy.alerts:
+                self.clock.elapsed_seconds = self.session.elapsed_seconds
+                self._pause()
                 break
-        rows = self.feed.get_children()
-        if len(rows) > FEED_ROWS:
-            self.feed.delete(*rows[:-FEED_ROWS])
-        if rows:
+        if self.clock.running:
+            next_offset = self.session.next_offset_seconds
+            # A dense batch can take several frames. Keep the visible clock behind any pending posts.
+            self.clock.elapsed_seconds = self.session.elapsed_seconds if next_offset is not None and next_offset <= due else due
+            if self.session.finished:
+                self._pause()
+        if changed:
+            rows = self.feed.get_children()
+            if len(rows) > FEED_ROWS:
+                self.feed.delete(*rows[:-FEED_ROWS])
             self.feed.see(rows[-1])
-        self._refresh_graph()
-        next_post = self.session.next_post
-        if self.archive_mode and next_post is not None:
-            self.remaining = ARCHIVE_INTERVAL
-            if is_planted(next_post):
-                self.remaining = min(0.42, max(0.12, self.session.next_delay(SPEED)))
-        else:
-            self.remaining = self.session.next_delay(SPEED)
-        if self.session.finished:
-            self.playing = False
+            self._refresh_graph()
         self._update_controls()
+        if self.clock.running:
+            self.timer = self.root.after(CLOCK_REFRESH_MS, self._tick)
 
     @staticmethod
-    def _clock(seconds: int) -> str:
-        days, remainder = divmod(seconds, 86400)
+    def _clock(seconds: float) -> str:
+        days, remainder = divmod(int(seconds), 86400)
         clock = f"{remainder // 3600:02d}:{remainder // 60 % 60:02d}:{remainder % 60:02d}"
         return f"{days}d {clock}" if days else clock
 
@@ -334,7 +347,7 @@ class Showcase:
         finding = self.findings.get(post.post_id) if self.findings is not None else None
         live_alerts = frame.privacy.alerts if self.findings is None else ()
         tags = ("disclosure",) if live_alerts or (finding and finding.alerts) else ("planted",) if planted else ()
-        timestamp = self._clock(self.session.elapsed_seconds) if self.archive_mode else post.timestamp.strftime("%H:%M:%S")
+        timestamp = self._clock(self.session.elapsed_seconds)
         self.feed.insert("", "end", iid=str(self.session.position), values=(timestamp, post.author_id, summary), tags=tags)
         if live_alerts:
             categories = ", ".join(sorted({alert.category for alert in live_alerts}))
@@ -472,16 +485,10 @@ class Showcase:
         lines = []
         lines.append(" ↔ ".join((matches[0].first.author_id, matches[0].second.author_id)))
         for match in matches[-2:]:
-            if self.archive_mode:
-                origin = self.session.posts[0].timestamp
-                when = self._clock(int((match.second.timestamp - origin).total_seconds()))
-                gap = (match.second.timestamp - match.first.timestamp).total_seconds()
-                stories = ", ".join(self._story_name(url) for url in match.urls)
-                lines.append(f"+{when} · {gap:g}s apart · {stories}")
-            else:
-                start = match.first.timestamp.strftime("%H:%M:%S")
-                end = match.second.timestamp.strftime("%H:%M:%S")
-                lines.append(f"{start} / {end} UTC  ·  {', '.join(match.urls)}")
+            when = self._post_time(match.second)
+            gap = (match.second.timestamp - match.first.timestamp).total_seconds()
+            stories = ", ".join(self._story_name(url) for url in match.urls) if self.archive_mode else ", ".join(match.urls)
+            lines.append(f"+{when} · {gap:g}s apart · {stories}")
         self.evidence.set("\n".join(lines))
 
     def _find_lead_posts(self) -> tuple[list[Post], list[Post]] | None:
@@ -500,12 +507,12 @@ class Showcase:
     def _gap(first: Post, second: Post) -> str:
         return duration((second.timestamp - first.timestamp).total_seconds())
 
+    def _post_time(self, post: Post) -> str:
+        elapsed = (post.timestamp - self.session.posts[0].timestamp).total_seconds()
+        return self._clock(elapsed)
+
     def _post_preview(self, post: Post, *, evidence: tuple[str, ...] = ()) -> str:
-        if self.archive_mode:
-            elapsed = int((post.timestamp - self.session.posts[0].timestamp).total_seconds())
-            when = f"Replay +{self._clock(elapsed)}"
-        else:
-            when = post.timestamp.strftime("%H:%M:%S UTC")
+        when = f"Replay +{self._post_time(post)}"
         stories = ", ".join(self._story_name(url) for url in post.urls)
         metadata = " · ".join(part for part in (post.subreddit, when, stories) if part)
         preview = self.post_previews.get(post.post_id, post.text)

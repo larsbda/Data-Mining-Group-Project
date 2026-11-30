@@ -5,12 +5,46 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare, save_original_urls
-from demo.session import ReplaySession
+from demo.session import ReplayClock, ReplaySession
 from src.coordination import CoordinationDetector
 from src.stream import Post
 
 
 class ShowcaseReplayTests(unittest.TestCase):
+    def test_clock_runs_at_fixed_speed_and_resumes_from_the_visible_time(self):
+        clock = ReplayClock(speed=7200, duration_seconds=36000)
+        clock.resume(10.0)
+        self.assertEqual(clock.target(11.0), 7200)
+        clock.elapsed_seconds = clock.target(11.0)
+        clock.pause()
+        self.assertEqual(clock.target(50.0), 7200)
+        clock.resume(50.0)
+        self.assertEqual(clock.target(50.5), 10800)
+        self.assertEqual(clock.target(60.0), 36000)
+
+    def test_replay_only_advances_due_posts_and_preserves_ties(self):
+        posts = [Post(str(index), "author", DEMO_START + timedelta(seconds=offset), "news", "", ())
+                 for index, offset in enumerate((0, 2.5, 2.5, 4))]
+        session = ReplaySession(posts)
+
+        self.assertEqual([frame.post.post_id for frame in session.advance_until(2.49)], ["0"])
+        self.assertEqual(session.next_offset_seconds, 2.5)
+        self.assertEqual([frame.post.post_id for frame in session.advance_until(2.5)], ["1", "2"])
+        self.assertFalse(session.finished)
+        self.assertEqual([frame.post.post_id for frame in session.advance_until(4)], ["3"])
+        self.assertTrue(session.finished)
+
+    def test_clock_skips_empty_archive_time_after_wait_and_keeps_next_post(self):
+        clock = ReplayClock(speed=28800, duration_seconds=31 * 86400)
+        clock.resume(0.0)
+        next_post = 30 * 86400
+
+        self.assertEqual(clock.skip_idle_gap(0.79, last_post=0, next_post=next_post, max_wait=0.8), 0)
+        self.assertEqual(clock.skip_idle_gap(0.8, last_post=0, next_post=next_post, max_wait=0.8), next_post - 23040)
+        self.assertEqual(clock.target(0.8), next_post)
+        self.assertAlmostEqual(clock.target(1.0), next_post + 5760)
+        self.assertEqual(clock.skip_idle_gap(1.0, last_post=next_post, next_post=next_post + 12, max_wait=0.8), 0)
+
     def test_single_link_baseline_flags_the_first_shared_story(self):
         single_link = CoordinationDetector(min_shared_links=1)
         repeated_links = CoordinationDetector()
