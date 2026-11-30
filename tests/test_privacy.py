@@ -1,9 +1,22 @@
 import unittest
 
 from src.privacy import ContactContext, scan
+from src.privacy_triage import ReviewTier, review_tier
 
 
 class PrivacyScanTests(unittest.TestCase):
+    def test_offline_review_evaluates_local_ownership_and_technical_context(self):
+        cases = (
+            ("My email is fern@sample.edu.", ReviewTier.FIRST_PERSON),
+            ("My email is fern@example.net.", ReviewTier.ILLUSTRATIVE),
+            ("> My email is fern@sample.edu.", ReviewTier.TECHNICAL),
+            ("My email settings are wrong. Sent to fern@sample.edu.", ReviewTier.UNCLEAR),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(review_tier(text), expected)
+                self.assertIn("[EMAIL REDACTED]", scan(text).redacted_text)
+
     def test_spans_refer_to_the_original_text_after_redaction(self):
         text = "Email me at fern@example.net or call me at +1 (202) 555-0191."
 
