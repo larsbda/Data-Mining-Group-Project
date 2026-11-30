@@ -17,7 +17,7 @@ from .evidence_view import duration, open_evidence_view
 from .post_inspector import PostComparison, show_comparisons, show_redacted_post
 from .prepare_evidence import EvidenceCase, load_cases
 from .prepare_lead import ArchiveLead
-from .prepare_replay import FIXTURES, is_planted
+from .prepare_replay import CAMPAIGN_REPLAY, FIXTURES, is_planted
 from .privacy_audit import Finding, load_findings
 from .session import ReplayClock, ReplayFrame, ReplaySession
 from .stress_results import StressComparison, show_stress_results
@@ -34,6 +34,7 @@ LONG_ARCHIVE_TARGET_SECONDS = 36
 CLOCK_REFRESH_MS = 40
 MAX_POSTS_PER_TICK = 160
 FEED_ROWS = 140
+MAX_ARTICLE_ROWS = 12
 CLUSTER_COLORS = ("#82e2c1", "#f4bb73", "#9bbaff")
 STORY_GROUP_COLORS = ("#4f91c7", "#9272bc", "#648c7c", "#a88163")
 BACKGROUND = "#111821"
@@ -55,12 +56,16 @@ def _default_scenarios(interim: Path) -> dict[str, Path]:
                     if path.is_file() and path.with_suffix(".privacy.json").is_file()), None)
     if privacy is None or not all(path.is_file() for path in (sharing, lead, lead.with_suffix(".lead.json"))):
         return SYNTHETIC_SCENARIOS.copy()
-    return {
-        "Real sharing map": sharing,
+    scenarios = {"Real sharing map": sharing}
+    campaign = interim / CAMPAIGN_REPLAY
+    if campaign.is_file():
+        scenarios["12 shared articles"] = campaign
+    scenarios.update({
         "Real archive lead": lead,
         "Live alert + redaction": SYNTHETIC_SCENARIOS["Repeated coordination"],
         "Real privacy audit": privacy,
-    }
+    })
+    return scenarios
 
 
 class Showcase:
@@ -85,6 +90,7 @@ class Showcase:
         self.selected_pair: Pair | None = None
         self.edges: dict[Pair, tuple[Match, ...]] = {}
         self.graph_edges: dict[int, Pair] = {}
+        self.graph_articles: dict[int, str] = {}
         self.overview_nodes: dict[str, int] = {}
         self.overview_lanes: dict[str, int] = {}
         self.recent_dots: set[str] = set()
@@ -236,7 +242,6 @@ class Showcase:
         self.privacy_counts: Counter[str] = Counter()
         self.audit_markers: list[tuple[int, bool]] = []
         self.audit_items: dict[int, int] = {}
-        self.panel_title.configure(text="Privacy audit" if self.findings is not None else "Account graph")
         lookup = fixture.with_suffix(".urls.json")
         urls = {}
         if self.original_urls and self.findings is None and lookup.is_file():
@@ -264,6 +269,20 @@ class Showcase:
         self.community_count = len(communities)
         self.community_indices = {name: index for index, (name, _) in enumerate(communities.most_common())}
         self.overview_positions = self._overview_positions()
+        self.article_pair = None
+        self.article_count = 0
+        if self.archive_mode and self.findings is None and self.lead is None and len(self.overview_positions) == 2:
+            a, b = sorted(self.overview_positions)
+            links = {a: set(), b: set()}
+            for post in posts:
+                links[post.author_id].update(key for url in post.urls if (key := normalize_url(url)) is not None)
+            if 0 < (shared := len(links[a] & links[b])) <= MAX_ARTICLE_ROWS:
+                self.article_pair, self.article_count = (a, b), shared
+        panel_title = "Shared articles" if self.article_pair else "Account graph"
+        if self.findings is not None:
+            panel_title = "Privacy audit"
+        self.panel_title.configure(text=panel_title)
+        self.graph_articles.clear()
         self.graph_view = None
         self.edges = {}
         self.selected_pair = None
@@ -369,7 +388,9 @@ class Showcase:
 
     def _refresh_graph(self) -> None:
         if self.selected_pair not in self.edges and self.selected_pair not in self.session.stories.pair_posts:
-            self.selected_pair = self.lead.pair if self.lead and self.session.finished else None
+            self.selected_pair = self.article_pair if self.article_pair in self.session.stories.pair_posts else None
+            if self.lead and self.session.finished:
+                self.selected_pair = self.lead.pair
         if self.session.finished and self.archive_mode and self.findings is None and self.lead is None and self.sharing_totals is None:
             self.sharing_totals = self.session.stories.sharing_counts()
         self._show_evidence()
@@ -377,6 +398,9 @@ class Showcase:
 
     def _select_edge(self, _event: tk.Event) -> None:
         current = self.graph.find_withtag("current")
+        if current and (article := self.graph_articles.get(current[0])) is not None:
+            self.inspect_posts(article)
+            return
         if self.findings is not None and current and current[0] in self.audit_items:
             self._inspect_audit_post(self.audit_items[current[0]])
             return
@@ -429,6 +453,9 @@ class Showcase:
             self.publisher_button.pack_forget()
         if self.findings is not None:
             self.evidence.set("Click a timeline mark or double-click a stream row to read the redacted post.")
+            return
+        if self.article_pair:
+            self.evidence.set("Click an article to compare its two posts." if stories else "Play to see each shared article appear.")
             return
         if lead and lead_selected and self.lead_posts:
             lines = ["Archive review lead · Different articles from one publisher"]
@@ -539,7 +566,7 @@ class Showcase:
                 blocks.append(f"Posted URL\n{url}")
         return blocks
 
-    def inspect_posts(self) -> None:
+    def inspect_posts(self, article: str | None = None) -> None:
         pair = self.selected_pair
         if pair is None:
             return
@@ -558,6 +585,9 @@ class Showcase:
 
         matches = self.edges.get(pair, ())
         stories = self.session.stories.pair_posts.get(pair, {})
+        if article is not None:
+            show_comparisons(self.root, [self._compare_posts(pair, *stories[article], (article,))])
+            return
         active = {url for match in matches for url in match.urls}
         comparisons = [self._compare_posts(pair, match.first, match.second, match.urls) for match in reversed(matches)]
         comparisons.extend(self._compare_posts(pair, *stories[url], (url,)) for url in sorted(stories.keys() - active))
@@ -707,6 +737,9 @@ class Showcase:
         if self.findings is not None:
             self._draw_privacy_audit(width, height)
             return
+        if self.article_pair is not None:
+            self._draw_article_matches(width, height, self.article_pair)
+            return
         view = (width, height)
         if self.graph_view != view:
             canvas.delete("all")
@@ -734,6 +767,47 @@ class Showcase:
             canvas.create_text(width / 2, height / 2, text="Play to watch accounts arrive", fill=MUTED, tags="overlay")
             return
         self._draw_overview(width, height, story_groups)
+
+    def _draw_article_matches(self, width: int, height: int, pair: Pair) -> None:
+        canvas = self.graph
+        canvas.delete("all")
+        self.graph_edges.clear()
+        self.graph_articles.clear()
+        stories = self.session.stories.pair_posts.get(pair, {})
+        seen = self.session.authors_seen
+        self.graph_legend.set(f"{len(stories)} / {self.article_count} articles matched · {len(seen)} accounts")
+
+        center = width / 2
+        header = 27
+        bottom = height - 5
+        step = min(32, max(1, (bottom - header) / self.article_count))
+        rails = 10, width - 10
+        communities = width * 0.21, width * 0.79
+        half_card = min(72, width * 0.18)
+        account_colors = CLUSTER_COLORS[:2]
+        for account, x, rail, color in zip(pair, communities, rails, account_colors):
+            active = account in seen
+            canvas.create_text(x, 12, text=account, fill=color if active else MUTED,
+                               font=("Segoe UI", 10, "bold"))
+            canvas.create_line(rail, header, rail, header + step * self.article_count, fill=LINE)
+        canvas.create_text(center, 12, text="Shared URL · posting gap", fill=MUTED, font=("Segoe UI", 9))
+
+        for index, (article, (earlier, later)) in enumerate(stories.items()):
+            y = header + (index + 0.5) * step
+            first, second = (earlier, later) if earlier.author_id == pair[0] else (later, earlier)
+            label = f"{self._story_name(article)} · {self._gap(earlier, later)}"
+            row = [
+                canvas.create_line(rails[0], y, rails[1], y, fill=LINE, activefill=MUTED, width=2),
+                canvas.create_rectangle(center - half_card, y - step / 2 + 2,
+                                        center + half_card, y + step / 2 - 2,
+                                        fill=BACKGROUND, outline=LINE, activeoutline=ACCENT, tags="article-card"),
+                canvas.create_text(center, y, text=label, fill=TEXT, activefill=ACCENT, font=("Segoe UI", 9, "bold")),
+            ]
+            for post, x, color in zip((first, second), communities, account_colors):
+                row.append(canvas.create_rectangle(x - 55, y - step / 2 + 2, x + 55, y + step / 2 - 2,
+                                                   fill=PANEL, outline=""))
+                row.append(canvas.create_text(x, y, text=post.subreddit, fill=color, font=("Segoe UI", 9)))
+            self.graph_articles.update((item, article) for item in row)
 
     def _draw_privacy_audit(self, width: int, height: int) -> None:
         canvas = self.graph

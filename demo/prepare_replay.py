@@ -2,6 +2,8 @@
 
 import argparse
 import json
+from collections import defaultdict
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,12 +14,36 @@ from .redacted_text import redact_text
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+CAMPAIGN_REPLAY = "showcase-ira-case.jsonl"
 PLANTED = "Planted scenario"
 DEMO_START = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 
 def is_planted(post: Post) -> bool:
     return post.post_id.startswith("planted-")
+
+
+def review_evidence_posts(archive: list[Post], report: dict, rank: int) -> list[Post]:
+    """Select the matched posts and shared links for one offline review candidate."""
+    candidates = report["candidates"]
+    if not 1 <= rank <= len(candidates):
+        raise ValueError(f"candidate rank must be between 1 and {len(candidates)}")
+    reviewed_links: dict[str, set[str]] = defaultdict(set)
+    for evidence in candidates[rank - 1]["evidence"]:
+        if evidence["shared_links"]:
+            for post_id in evidence["post_ids"]:
+                reviewed_links[post_id].update(evidence["shared_links"])
+    selected = []
+    for post in replay(archive):
+        if post.post_id in reviewed_links:
+            urls = tuple(url for url in post.urls if normalize_url(url) in reviewed_links[post.post_id])
+            if not reviewed_links[post.post_id].issubset(map(normalize_url, urls)):
+                raise ValueError(f"review links are missing from {post.post_id}")
+            # Use the archived title for the post inspector.
+            selected.append(replace(post, text=post.text.partition("\n\n")[0], urls=urls))
+    if not selected or len(selected) != len(reviewed_links):
+        raise ValueError("the selected review evidence is missing from the supplied archive")
+    return selected
 
 
 def prepare(background: list[Post], injection: list[Post], *, show_subreddits: bool = False) -> list[Post]:
@@ -90,21 +116,27 @@ def main() -> None:
     parser.add_argument("--archive-only", action="store_true", help="omit the planted showcase events")
     parser.add_argument("--save-original-urls", action="store_true", help="also write a local URL lookup file")
     parser.add_argument("--save-post-previews", action="store_true", help="also write redacted archived post text for the inspector")
+    parser.add_argument("--review-report", type=Path, help="select a compact archive-only clip from src.review_coordination")
+    parser.add_argument("--candidate-rank", type=int, default=1, help="one-based candidate rank in the review report")
     args = parser.parse_args()
     lookup = args.output.with_suffix(".urls.json")
     previews = args.output.with_suffix(".posts.json")
-    if args.background.resolve() in {args.output.resolve(), lookup.resolve(), previews.resolve()}:
+    sources = {path.resolve() for path in (args.background, args.review_report) if path is not None}
+    if sources & {args.output.resolve(), lookup.resolve(), previews.resolve()}:
         parser.error("--output must differ from the background replay")
     try:
-        injection = [] if args.archive_only else load_posts(FIXTURES / "showcase-injection.jsonl")
+        injection = [] if args.archive_only or args.review_report else load_posts(FIXTURES / "showcase-injection.jsonl")
         originals = load_posts(args.background)
+        if args.review_report is not None:
+            report = json.loads(args.review_report.read_text(encoding="utf-8-sig"))
+            originals = review_evidence_posts(originals, report, args.candidate_rank)
         events = prepare(originals, injection, show_subreddits=args.show_subreddits)
         args.output.write_text("".join(event.to_json() + "\n" for event in events), encoding="utf-8")
         if args.save_original_urls:
             save_original_urls(lookup, originals, events)
         if args.save_post_previews:
             save_post_previews(previews, originals, events)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
     print(f"Wrote {len(events)} events to {args.output}")
 
