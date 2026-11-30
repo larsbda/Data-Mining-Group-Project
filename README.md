@@ -67,11 +67,56 @@ For detector integration, use `from src.stream import load_posts, replay` and it
 python -m demo.showcase
 ```
 
-The default playlist opens on the four-subreddit sharing map. Use **Next demo** or the scene selector to move through the archive lead, the synthetic live alert and redaction, and the expanded real privacy audit. Use **Play** to start each scene. Keep `showcase-four-subreddits.jsonl`, `showcase-real-lead.jsonl`, `showcase-real-lead.lead.json`, `showcase-privacy-expanded.jsonl`, and `showcase-privacy-expanded.privacy.json` in `data/interim/` on the showcase laptop. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. When the archive playlist is incomplete, the app opens the bundled viral-burst and repeated-coordination scenes. Pass `--fixture PATH` to open a single replay.
+The default playlist opens on the four-subreddit sharing map. Select **Next demo** to reach **12 shared articles**, then continue through the archive lead, the synthetic live alert and redaction, and the real privacy audit. Use **Play** to start each scene. The archive files live in `data/interim/`. The campaign scene appears when `showcase-ira-case.jsonl` is present. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. When the core archive playlist is incomplete, the app opens the bundled viral-burst and repeated-coordination scenes. Pass `--fixture PATH` to open a single replay.
+
+The clock runs from the first post in each replay. Posts appear when the clock reaches their recorded offsets. The sharing map runs at eight hours per real second and takes about 15 seconds. In archive scenes, after about 0.8 seconds without a post, the clock jumps to the next post and labels the skipped time. This keeps the archive lead moving across weeks of empty time. Long archives that still exceed a minute use a faster fixed rate. Synthetic scenes run at 10×. **Pause** freezes the clock and feed together.
 
 Click a link-sharing edge, then **Inspect posts** to compare the two accounts’ posts side by side. The selector shows the story and time between posts. Each column shows the original URL variant that account posted when a lookup is available. For a historical sharing edge this is the closest observed pair for each story. For an active alert it includes the pairs that triggered the alert. The archive lead shows each account’s links to different articles from the same publisher. The evidence panel shows the nearest cross-article gap.
 
 When the sharing map finishes, it counts URLs shared by multiple accounts and pairs that shared two or more URLs. If the evaluation file is available, **Compare link rules** opens the one-link and two-link results for the planted archive trials. [Generate the evaluation file](#stress-test-the-frozen-rules-in-archive-traffic)
+
+### Share the offline showcase
+
+Build a portable ZIP after preparing the data files above.
+
+```sh
+python -m demo.bundle
+```
+
+Share `output/AI3602-showcase.zip` with the team. Extract it, open a terminal in the `AI3602-showcase` folder, and run `python -m demo.showcase` with Python 3.10+ and Tkinter. The bundle contains the code, the playlist with the prepared campaign scene, article sidecars, the link-rule comparison, and the companion slides. The portable privacy scene uses generated text and paraphrased examples with the original replay timeline and detector findings.
+
+### Show the published influence-operation case
+
+From **Real sharing map**, select **Next demo** and then **Play**. Each shared article appears as its own row between the two accounts, with both communities and the posting gap. Click a row to compare its archived titles and exact URLs, or choose **Inspect posts** to browse all the matches. You can also open [slide 7 of the companion deck](poster/slides.html#ira-case) or launch the 27-post clip directly:
+
+```sh
+python -m demo.showcase --fixture data/interim/showcase-ira-case.jsonl
+```
+
+The selected pair shared articles from four publishers across 18 communities in September 2016. The closest match was 77 seconds apart. The other 11 closest gaps ranged from 18 minutes 51 seconds to 4 hours 24 minutes 55 seconds. Six shared articles came from BlackMattersUS. Both accounts appear in Reddit’s published list of investigated accounts. The archive independently shows the sharing pattern and the platform’s investigation supplies the account attribution. [Reddit account roster](https://www.reddit.com/r/reddit.com/wiki/suspiciousaccounts/) · [Alizadeh et al.](https://pubmed.ncbi.nlm.nih.gov/32832674/) · [Replication data](https://doi.org/10.7910/DVN/PMY0KF)
+
+From the first through the last replayed event (September 20 at 13:30:04 to September 29 at 11:30:31 UTC), the archive contains 45 submissions from Account 001 and 42 from Account 002. Each also matched the same third account, with six shared URLs for Account 001 and four for Account 002. For this comparison, require at least three distinct normalized URLs with a posting gap of at most 24 hours per URL and at most five observed sharing accounts per URL across the mixed archive.
+
+#### Rebuild the offline coordination analysis
+
+Save the [Dataverse submission file](https://dataverse.harvard.edu/api/access/datafile/3823408) as `data/raw/ira-dataverse-submissions.json`. The importer skips two records without a community, leaving 14,469 submissions from 328 accounts. The strict screen requires two distinct normalized URLs in the same 14 days, each shared within 24 hours, by the same pair on four distinct posts. Each URL must appear under at most five accounts in the supplied corpus.
+
+```powershell
+python -m src.import_arctic --posts data/raw/ira-dataverse-submissions.json --output data/interim/ira-dataverse-submissions.jsonl
+python -m src.review_coordination data/interim/ira-dataverse-submissions.jsonl --rapid-link-hours 24 | Set-Content -Encoding UTF8 output/ira-expanded-strict.json
+```
+
+The cohort-only run returned 21 candidates. For a sensitivity check, sample the first 100 Arctic Shift submissions from each UTC day and community represented in the evidence for the two highest-ranked pairs. Request `id,author,created_utc,subreddit,title,selftext,url`. The 52 requests returned 1,475 rows, which contributed 1,192 new posts after filtering unavailable authors and deduplicating. Save responses under `data/raw/ira-dataverse-background-*.json`. The mixed run returned 21 cohort pairs and one pair with two unlabeled accounts. Same-era comparison traffic was deliberately sampled around the case evidence, so these counts cannot estimate population precision.
+
+```powershell
+$background = @(Get-ChildItem data/raw -Filter 'ira-dataverse-background-*.json' | Sort-Object Name | ForEach-Object { '--posts'; $_.FullName })
+python -m src.import_arctic --posts data/raw/ira-dataverse-submissions.json @background --output data/interim/ira-dataverse-targeted.jsonl
+python -m src.review_coordination data/interim/ira-dataverse-targeted.jsonl --cohort data/interim/ira-dataverse-submissions.jsonl --rapid-link-hours 24 | Set-Content -Encoding UTF8 output/ira-expanded-strict-targeted.json
+python -m demo.prepare_replay data/interim/ira-dataverse-targeted.jsonl --review-report output/ira-expanded-strict-targeted.json --candidate-rank 2 --show-subreddits --save-original-urls --save-post-previews --output data/interim/showcase-ira-case.jsonl
+python -m src.calibrate_coordination data/interim/ira-dataverse-targeted.jsonl --cohort data/interim/ira-dataverse-submissions.jsonl --decay-seconds 86400 --match-publishers --trials 199 | Set-Content -Encoding UTF8 output/ira-expanded-targeted-shuffle.json
+```
+
+The frozen live rule flagged zero pairs in the 15,661-post sample. The looser 24-hour posting gap in the offline screen surfaced sharing spread across hours and days. The selected pair ranked first on the separate time-weighted score across the complete sample. In the publisher-matched control, 176 of 199 shuffles matched or exceeded that score. The 12 links describe the strict screen’s selected window. The time-weighted score uses links across the complete archive, and its result does not support making campaign attributions from sharing alone. The replayed case shows submission activity. Reddit’s [2019 Secondary Infektion disclosure](https://www.reddit.com/r/RedditSafety/comments/e74nml/suspected_campaign_from_russia_on_reddit/) provides a separate documented case of vote manipulation using platform data.
 
 Generate a local `.posts.json` alongside each archive replay with `--save-post-previews` on `demo.prepare_replay` or `demo.prepare_lead` to include original post text with recognized identifiers masked. Add `--save-original-urls` to export the `.urls.json` lookup. The showcase shows those URLs by default. Older lookups show variants grouped by story. Re-export them to show exactly which variant each account posted. Launch with `--no-original-urls` to hide the original links. Keep both sidecars local.
 
@@ -89,13 +134,25 @@ python -m src.import_arctic @privacyImportArgs --output data/interim/privacy-exp
 python -m demo.privacy_audit data/interim/privacy-expanded-archive.jsonl --output data/interim/showcase-privacy-expanded.jsonl
 ```
 
+#### Screen a later privacy sample
+
+The offline triage pass checks for direct ownership phrases next to an address or number and gives lower priority to quoted logs, illustrative or masked values, and unclear ownership. The October–November sample added 9,421 unique submissions from the same seven communities. Of 72 posts with pattern matches, 69 passed the original context filter. The strict pass prioritized one of those, a public offer of tutoring. Manual inspection also surfaced a sign-in question where the poster included an address they described as their own work account. That post used phrasing the strict pass missed. The two archives total 18,224 posts. These are review outcomes for bounded samples, with no independently adjudicated precision or recall.
+
+For each community, request two-day windows starting on the 1st, 4th, 8th, 11th, 15th, 18th, 22nd and 25th of October and November 2024 UTC, using the same fields and up to 100 results as in August. The 112 requests included 80 capped windows. Save the responses as `data/raw/privacy-holdout-*.json`. The triage report exposes counts and replay positions.
+
+```powershell
+$holdout = @(Get-ChildItem data/raw -Filter 'privacy-holdout-*.json' | Sort-Object Name | ForEach-Object { '--posts'; $_.FullName })
+python -m src.import_arctic @holdout --output data/interim/privacy-holdout-archive.jsonl
+python -m src.privacy_triage data/interim/privacy-holdout-archive.jsonl | Set-Content -Encoding UTF8 output/privacy-holdout-triage.json
+```
+
 ### Run the larger archive showcase
 
 ```sh
 python -m demo.showcase --fixture data/interim/showcase-archive.jsonl
 ```
 
-The tested replay uses 1,230 archived submissions from r/technology and r/technews, sampled in bounded windows in May 2024, with 22 labeled synthetic events. Each arriving account adds a node. The graph groups accounts by subreddit activity, with accounts seen in both communities shown in the middle. For each shared URL, faint edges connect later authors to the first observed author. Bright edges show active repeated-link alerts, with a separate color for each connected alert cluster. Dashed alert edges have cross-subreddit evidence. The replay batches background posts, plays the planted events individually, and pauses at the planted privacy alert. Playback speed preserves the event timestamps used by the detectors.
+The tested replay uses 1,230 archived submissions from r/technology and r/technews, sampled in bounded windows in May 2024, with 22 labeled synthetic events. Each arriving account adds a node. The graph groups accounts by subreddit activity, with accounts seen in both communities shown in the middle. For each shared URL, faint edges connect later authors to the first observed author. Bright edges show active repeated-link alerts, with a separate color for each connected alert cluster. Dashed alert edges have cross-subreddit evidence. The clock pauses at the planted privacy alert. Playback speed preserves the event timestamps used by the detectors.
 
 To prepare another replay, save Arctic Shift responses as in the next section and pass one `--posts` for each response in the same import. The importer shares one alias map across sources. For example:
 
@@ -114,6 +171,8 @@ The detector flagged no repeated-link account pairs on the unmodified 1,230-subm
 **Real sharing map** uses 1,496 archived posts from r/news, r/worldnews, r/technology, and r/technews from July 5–9, 2024, with a cap of 100 submissions per subreddit per UTC day. Each account sits in the subreddit where it has posted most often so far. An edge identifies accounts that posted the same normalized URL. Colored shared-story groups are connected components containing at least two distinct shared URLs. The strongest-overlap summary divides the number of shared URLs by the number of distinct URLs in either subreddit.
 
 The replay contains 724 accounts and three shared-story groups, all spanning multiple subreddits. In the full replay, 50 distinct URLs were shared by multiple accounts and zero account pairs shared two distinct URLs, even with timing ignored. The summary counts every pair, including pairs that are absent from the drawn graph because each story connects later sharers to its first observed sharer. The live detector flagged zero pairs. The largest observed URL overlap was r/technews and r/technology, with 29 shared URLs out of 459 distinct URLs across the two.
+
+Across the 60 account pairs that shared a URL, the closest two posts were 2 minutes 28 seconds apart. Two unconnected accounts showed a different behavior. Accounts 069 and 070 posted 67 and 65 times in r/news, with 44 and 61 successive gaps of one second or less, respectively. Account 070 posted 30 distinct submissions within one 13-second burst. Their pace is consistent with automated posting or a bulk workflow. Posting mechanism and intent remain unverified.
 
 To rebuild the replay, save the five daily Arctic Shift responses per subreddit, pass all responses to one `src.import_arctic` run, then export that normalized file using `demo.prepare_replay --archive-only --show-subreddits`.
 
@@ -322,7 +381,7 @@ python -m src.review_coordination data/interim/secondary-mixed.jsonl --cohort da
 
 1. Play **Real sharing map**. Ask how often the same two accounts share two distinct stories. When the replay finishes, point out the three colored groups, the 50 shared URLs, and the zero repeat-sharing pairs. Click one edge to show the posts behind it.
 2. Open **Compare link rules**. In 27 planted trials with the same archive traffic, the one-link rule caught 18 planted pairs and generated 15 mixed flags. The two-link rule caught nine planted pairs and generated zero mixed flags. Explain that a mixed flag links an artificial account to a real archived account.
-3. Use **Real archive lead** as a short follow-up on why the score ties when publisher use is held fixed. The remaining scenes let visitors try live redaction or explore the real privacy audit.
+3. Select **Next demo** for **12 shared articles** and inspect one of the matched URLs. Use **Real archive lead** to show why holding publisher use fixed changes the interpretation. The remaining scenes let visitors try live redaction or explore the real privacy audit.
 
 ### Workstreams
 

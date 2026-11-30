@@ -102,6 +102,19 @@
   }
   .card ul { padding-left: 18px; margin-top: 4px; }
   .card li + li { margin-top: 4px; }
+  .case-activity {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+    font-size: 15px;
+    margin: 4px 0 8px;
+  }
+  .case-activity th, .case-activity td {
+    padding: 6px 12px 6px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .case-activity thead { color: var(--muted); }
+  .case-activity td strong { color: var(--mint); }
   .stat {
     font-size: 32px;
     font-weight: 800;
@@ -235,7 +248,6 @@
         <span class="pill">Streaming Data Algorithms</span>
         <span class="pill">Privacy Protection</span>
         <span class="pill">100% Offline &amp; Stdlib-Only</span>
-        <span class="pill">42 Passing Unit Tests</span>
       </div>
     </div>
 
@@ -251,20 +263,20 @@
         <p>Planted pairs replayed inside real traffic to quantify the 1-link vs. 2-link precision-recall trade-off.</p>
       </div>
       <div class="card amber">
-        <div class="stat amber">199×</div>
-        <h3>Shuffle Null Controls</h3>
-        <p>Subreddit-day vs. publisher-matched shuffles separate genuine signals from niche-domain artifacts.</p>
+        <div class="stat amber">14,469</div>
+        <h3>Influence-Operation Posts</h3>
+        <p>The offline review surfaced a pair that repeatedly shared 12 distinct articles.</p>
       </div>
       <div class="card coral">
-        <div class="stat coral">8,803</div>
+        <div class="stat coral">18,224</div>
         <h3>Privacy Audit Posts</h3>
-        <p>7 tech-support subreddits screened; context rules suppress 13/71 matches before human review.</p>
+        <p>Two samples from seven support and programming communities, including 9,421 later posts.</p>
       </div>
     </div>
 
     <div class="footer">
       <span>Companion slides for live demo (<code>python3 -m demo.showcase</code>)</span>
-      <span>1 / 7 · Use ← → keys · F fullscreen · Cmd+P for PDF</span>
+      <span>1 / 8 · Use ← → keys · F fullscreen · Ctrl/Cmd+P for PDF</span>
     </div>
   </section>
 
@@ -327,60 +339,51 @@
 
     <div class="footer">
       <span>Architecture · <code>src/stream.py</code> · <code>src/coordination.py</code> · <code>src/privacy.py</code></span>
-      <span>2 / 7</span>
+      <span>2 / 8</span>
     </div>
   </section>
 
-  <!-- SLIDE 3: 60-Second Live Demo Walkthrough -->
+  <!-- SLIDE 3: Live Demo Walkthrough -->
   <section class="slide">
     <div>
       <div class="eyebrow">Live Demo Guide</div>
-      <h2>The 60-Second Interactive Walkthrough</h2>
+      <h2>The Interactive Walkthrough</h2>
       <p class="subtitle">
-        Launch <code>python3 -m demo.showcase</code> to step through four connected scenes — starting with real Reddit traffic, comparing frozen rules, testing a null control, and auditing privacy disclosures.
+        Launch <code>python -m demo.showcase</code>. Use <strong>Play</strong> to run a scene and <strong>Next demo</strong> to move through the playlist.
       </p>
     </div>
 
-    <div class="grid-2" style="margin: 12px 0; flex: 1; align-content: center;">
+    <div class="grid-3" style="margin: 12px 0; flex: 1; align-content: center;">
       <div class="card mint">
-        <span class="step-tag">SCENE 1 · 25 SECONDS</span>
-        <h3>Real Sharing Map (4 Subreddits · 1,496 Posts)</h3>
-        <ul>
-          <li>Watch 724 accounts form <strong>3 cross-subreddit story groups</strong> across r/news, r/worldnews, r/technology, r/technews.</li>
-          <li><strong>Key fact:</strong> 50 distinct URLs shared by multiple accounts, yet <strong>0 pairs</strong> shared ≥2 distinct URLs — even ignoring timing.</li>
-          <li>Click any edge → <strong>Inspect posts</strong> side by side, then open <strong>Compare link rules</strong>.</li>
-        </ul>
-      </div>
-      <div class="card amber">
-        <span class="step-tag">SCENE 2 · 15 SECONDS</span>
-        <h3>Real Archive Lead (230 Posts · Null Control)</h3>
-        <ul>
-          <li>Highlights a real domain-sharing pair (4 distinct articles from one publisher) from the 2019 Secondary Infektion sample.</li>
-          <li>Subreddit-day shuffle: beaten in only <strong>1/199</strong> trials (looks unusual).</li>
-          <li>Click <strong>Reveal publisher control</strong>: same pair ties in <strong>199/199</strong> runs — showing why control design matters.</li>
-        </ul>
+        <span class="step-tag">SCENE 1</span>
+        <h3>Real Sharing Map</h3>
+        <p>Watch 1,496 posts form three cross-subreddit story groups. There are 50 shared URLs and zero repeat-sharing pairs. Select an edge to inspect its posts.</p>
       </div>
       <div class="card blue">
-        <span class="step-tag">SCENE 3 · 10 SECONDS</span>
-        <h3>Live Alert + Redaction (Synthetic Fixture)</h3>
-        <ul>
-          <li>Demonstrates repeated sharing by <code>ash</code>, <code>birch</code>, and <code>cedar</code> triggering a live connected-component alert.</li>
-          <li>Simultaneously catches and redacts a personal email disclosure in real time while leaving surrounding text readable.</li>
-        </ul>
+        <span class="step-tag">SCENE 2</span>
+        <h3>12 Shared Articles</h3>
+        <p>Two accounts in Reddit’s published influence-operation cohort shared 12 distinct articles. Click any row to compare the exact URLs and posting gap.</p>
+      </div>
+      <div class="card amber">
+        <span class="step-tag">SCENE 3</span>
+        <h3>Real Archive Lead</h3>
+        <p>Reveal the publisher control to see why a pair that shared articles from one publisher tied its score in all 199 matched shuffles.</p>
+      </div>
+      <div class="card purple">
+        <span class="step-tag">SCENE 4</span>
+        <h3>Live Alert + Redaction</h3>
+        <p>A synthetic replay demonstrates a live coordination alert and redacts a personal email as the post arrives.</p>
       </div>
       <div class="card coral">
-        <span class="step-tag">SCENE 4 · 10 SECONDS</span>
-        <h3>Real Privacy Audit (8,803 Tech-Support Posts)</h3>
-        <ul>
-          <li>Replays the August 2024 follow-up across 7 technical-support subreddits.</li>
-          <li>Click timeline marks to inspect why <strong>13/71</strong> pattern matches were suppressed by context cues vs. <strong>58</strong> retained candidates.</li>
-        </ul>
+        <span class="step-tag">SCENE 5</span>
+        <h3>Real Privacy Audit</h3>
+        <p>Explore context decisions in 8,803 archived support posts. Click a timeline mark to read its redacted post.</p>
       </div>
     </div>
 
     <div class="footer">
       <span>Live demo runs 100% offline from <code>data/interim/</code></span>
-      <span>3 / 7</span>
+      <span>3 / 8</span>
     </div>
   </section>
 
@@ -412,7 +415,7 @@
 
     <div class="footer">
       <span>Source: <code>data/interim/showcase-four-subreddits.evaluation.json</code></span>
-      <span>4 / 7</span>
+      <span>4 / 8</span>
     </div>
   </section>
 
@@ -444,7 +447,7 @@
 
     <div class="footer">
       <span>Reproducible via <code>python3 -m src.evaluate</code></span>
-      <span>5 / 7</span>
+      <span>5 / 8</span>
     </div>
   </section>
 
@@ -472,11 +475,59 @@
 
     <div class="footer">
       <span>Source: <code>src/calibrate_coordination.py</code> · <code>data/interim/showcase-real-lead.lead.json</code></span>
-      <span>6 / 7</span>
+      <span>6 / 8</span>
     </div>
   </section>
 
-  <!-- SLIDE 7: Privacy Audit & Takeaways -->
+  <!-- SLIDE 7: Published Influence Operation -->
+  <section id="ira-case" class="slide">
+    <div>
+      <div class="eyebrow">Historical Archive · September 20–29, 2016</div>
+      <h2>Two Accounts Shared the Same 12 Articles</h2>
+      <p class="subtitle">Both accounts appear in Reddit’s published influence-operation cohort.</p>
+    </div>
+
+    <div class="grid-3" style="margin: 10px 0;">
+      <div class="card mint">
+        <div class="stat mint">1m 17s</div>
+        <h3>Police misconduct story</h3>
+        <p>r/blackpower → r/BlackLivesMatter</p>
+      </div>
+      <div class="card blue">
+        <div class="stat blue">18m 51s</div>
+        <h3>Keith Scott shooting story</h3>
+        <p>r/AfricanAmerican → r/blackpower</p>
+      </div>
+      <div class="card amber">
+        <div class="stat amber">28m 45s</div>
+        <h3>Media trust at HBCUs</h3>
+        <p>r/education → r/blackculture</p>
+      </div>
+    </div>
+    <div class="card">
+      <table class="case-activity" aria-label="Account activity in the nine-day archive window">
+        <thead>
+          <tr><th scope="col">Account</th><th scope="col">Archived posts</th><th scope="col">Other accounts with repeated matches</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Account 001</th><td><strong>45</strong></td><td>1 other account with 6 shared URLs</td></tr>
+          <tr><th scope="row">Account 002</th><td><strong>42</strong></td><td>1 other account with 4 shared URLs</td></tr>
+        </tbody>
+      </table>
+      <p>Both matched the same third account. Each pair shared at least three distinct URLs, with a posting gap of up to 24 hours per URL. Each URL had at most five observed sharers.</p>
+    </div>
+    <div class="card">
+      <h3>18 communities and 4 publishers</h3>
+      <p>The pair qualified after adding 1,192 posts from the same communities and dates. The replay lets you inspect all 12 matches.</p>
+      <p style="margin-top: 8px;">In the publisher-matched control, 176 of 199 shuffles matched or exceeded the pair’s time-weighted score.</p>
+    </div>
+    <div class="footer">
+      <span>Sources · Alizadeh et al. (2020) Reddit replication data and Arctic Shift</span>
+      <span>7 / 8</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 8: Privacy Audit & Takeaways -->
   <section class="slide">
     <div>
       <div class="eyebrow">Privacy Disclosure Audit · Takeaways</div>
@@ -493,18 +544,18 @@
         <p>Raises synthetic precision to <strong>100%</strong> on email and phone (removing support contacts &amp; order IDs) and suppresses <strong>13/71</strong> archive matches.</p>
       </div>
       <div class="card coral">
-        <h3>Honest Limitations</h3>
-        <p>Regex misses obfuscated contacts (<code>name [at] domain</code>) and non-contact PII (real names, street addresses); 58 candidates yielded 2 likely personal emails.</p>
+        <h3>9,421 Later Posts</h3>
+        <p>69 posts passed context filtering. Only one had a direct ownership cue, and the author was openly advertising tutoring. A likely work-account disclosure appeared in a sign-in question and needed human review.</p>
       </div>
       <div class="card purple">
-        <h3>Blinded Validation Workflow</h3>
-        <p><code>demo/privacy_review.py</code> generates randomized 43-case blinded packets (15 flagged, 13 suppressed, 15 unmatched) for 2-reviewer Cohen's κ auditing.</p>
+        <h3>Two Likely Personal Emails in August</h3>
+        <p>The earlier review found likely exposures in email spoofing and personal sign-in questions. The examples can be told with paraphrased context and every address masked.</p>
       </div>
     </div>
 
     <div class="footer">
       <span>AI3602 Data Mining · Questions &amp; Live Demo Walkthrough</span>
-      <span>7 / 7</span>
+      <span>8 / 8</span>
     </div>
   </section>
 
@@ -528,6 +579,8 @@
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
     else document.exitFullscreen?.();
   }
+  const linkedSlide = slides.findIndex(slide => slide.id && '#' + slide.id === location.hash);
+  if (linkedSlide >= 0) show(linkedSlide);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); go(1); }
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
