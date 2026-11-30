@@ -1,7 +1,12 @@
+import json
 import unittest
 from copy import deepcopy
+from dataclasses import asdict
 from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from demo.bundle import _portable_privacy_replay
 from demo.privacy_audit import prepare_audit
 from demo.privacy_review import build_review, compare_reviews
 from src.privacy import ContactContext
@@ -9,6 +14,25 @@ from src.stream import Post
 
 
 class PrivacyAuditTests(unittest.TestCase):
+    def test_portable_replay_keeps_findings_without_copying_post_text(self):
+        timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
+        original = Post("source", "source-author", timestamp, "support",
+                        "My email is sample@example.org. Testing password=discard-this.", ())
+        prepared, findings = prepare_audit([original])
+        post, = prepared
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "showcase-privacy-expanded.jsonl"
+            path.write_text(post.to_json() + "\n", encoding="utf-8")
+            path.with_suffix(".privacy.json").write_text(json.dumps({"posts": 1, "findings": {
+                key: asdict(finding) for key, finding in findings.items()
+            }}), encoding="utf-8")
+            result = json.loads(_portable_privacy_replay(path))
+
+        self.assertEqual(result["post_id"], post.post_id)
+        self.assertEqual(result["timestamp"], post.timestamp.isoformat())
+        self.assertIn("[EMAIL REDACTED]", result["text"])
+        self.assertNotIn("discard-this", result["text"])
+
     def test_audit_preserves_context_and_masks_identifiers(self):
         timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
         posts = [Post("raw-id", "raw-account", timestamp, "techsupport", "My email is secret-contact@example.org.",
