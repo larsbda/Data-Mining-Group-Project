@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from demo.bundle import _portable_privacy_replay
-from demo.privacy_audit import ActivityTimeline, prepare_audit
+from demo.bundle import _portable_privacy_assets
+from demo.privacy_audit import ActivityTimeline, load_findings, prepare_audit
 from demo.privacy_review import build_review, compare_reviews
 from src.privacy import ContactContext
 from src.stream import Post
@@ -44,12 +44,45 @@ class PrivacyAuditTests(unittest.TestCase):
             path.with_suffix(".privacy.json").write_text(json.dumps({"posts": 1, "findings": {
                 key: asdict(finding) for key, finding in findings.items()
             }}), encoding="utf-8")
-            result = json.loads(_portable_privacy_replay(path))
+            text, sidecar = _portable_privacy_assets(path)
+            result = json.loads(text)
 
         self.assertEqual(result["post_id"], post.post_id)
         self.assertEqual(result["timestamp"], post.timestamp.isoformat())
         self.assertIn("[EMAIL REDACTED]", result["text"])
         self.assertNotIn("discard-this", result["text"])
+        self.assertIsNone(json.loads(sidecar)["findings"][post.post_id]["review_note"])
+
+    def test_manual_review_survives_portable_export_and_checks_post_alignment(self):
+        timestamp = datetime(2024, 8, 1, tzinfo=timezone.utc)
+        posts, findings = prepare_audit([Post("source", "account", timestamp, "support",
+                                              "My email is author@example.org.", ())])
+        post, = posts
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "showcase-privacy-expanded.jsonl"
+            path.write_text(post.to_json() + "\n", encoding="utf-8")
+            sidecar = path.with_suffix(".privacy.json")
+            sidecar.write_text(json.dumps({"posts": 1, "findings": {
+                key: asdict(finding) for key, finding in findings.items()
+            }}), encoding="utf-8")
+            report = path.parent / "privacy-expanded-review.json"
+            case = {"replay_id": post.post_id, "position": 1, "community": post.subreddit,
+                    "signal": "The author used author@example.org in a sign-in question."}
+            review = {"submissions": 1, "likely_personal_email_exposures": [case]}
+            report.write_text(json.dumps(review), encoding="utf-8")
+            portable_text, portable_sidecar = _portable_privacy_assets(path)
+            case["position"] = 2
+            report.write_text(json.dumps(review), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not match the replay"):
+                _portable_privacy_assets(path)
+
+            sidecar.write_text(portable_sidecar, encoding="utf-8")
+            finding = load_findings(sidecar, posts)[post.post_id]
+
+        self.assertIn("Manual review", finding.decision)
+        self.assertIn("sign-in question", finding.review_note)
+        self.assertEqual(finding.alerts, ("email",))
+        self.assertNotIn("author@example.org", portable_text + portable_sidecar)
 
     def test_audit_preserves_context_and_masks_identifiers(self):
         timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)

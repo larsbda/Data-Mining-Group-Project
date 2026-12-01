@@ -19,7 +19,7 @@ from .post_inspector import PostComparison, show_comparisons, show_redacted_post
 from .prepare_evidence import EvidenceCase, load_cases
 from .prepare_lead import ArchiveLead
 from .prepare_replay import CAMPAIGN_REPLAY, FIXTURES, is_planted
-from .privacy_audit import ActivityTimeline, Finding, load_findings
+from .privacy_audit import ActivityTimeline, EXPANDED_PRIVACY_REPLAY, Finding, load_replay_findings
 from .session import ReplayClock, ReplayFrame, ReplaySession
 from .sharing_map import SharingGroup, prepare_sharing_layout
 
@@ -71,7 +71,7 @@ def _faint_link(color: str) -> str:
 
 def _default_scenarios(interim: Path) -> dict[str, Path]:
     sharing = interim / SHARING_MAP_REPLAY
-    privacy = next((path for path in (interim / "showcase-privacy-expanded.jsonl", interim / "showcase-privacy.jsonl")
+    privacy = next((path for path in (interim / EXPANDED_PRIVACY_REPLAY, interim / "showcase-privacy.jsonl")
                     if path.is_file() and path.with_suffix(".privacy.json").is_file()), None)
     if privacy is None or not sharing.is_file():
         return SYNTHETIC_SCENARIOS.copy()
@@ -239,6 +239,7 @@ class Showcase:
         actions.pack(fill="x")
         self.inspect_button = ttk.Button(actions, text="Inspect posts", command=self.inspect_posts)
         self.publisher_button = ttk.Button(actions, text="Reveal publisher control", command=self.reveal_publisher_control)
+        self.likely_button = ttk.Button(actions, text="Show likely disclosures", command=self._inspect_next_likely)
 
     def next_scenario(self) -> None:
         options = tuple(self.scenarios)
@@ -269,12 +270,13 @@ class Showcase:
         audit = fixture.with_suffix(".privacy.json")
         if self.scenario.get() == "Real privacy audit" and not audit.is_file():
             raise ValueError("the real privacy replay requires its .privacy.json sidecar")
-        self.findings: dict[str, Finding] | None = load_findings(audit, posts) if audit.is_file() else None
+        self.findings: dict[str, Finding] | None = load_replay_findings(fixture, posts) if audit.is_file() else None
         self.sharing_totals: tuple[int, int] | None = None
         self.privacy_counts: Counter[str] = Counter()
-        self.audit_markers: list[tuple[float, int, bool]] = []
+        self.audit_markers: list[tuple[float, int, Finding]] = []
         self.audit_items: dict[int, int] = {}
         self.audit_cursor: int | None = None
+        self.selected_audit_position = 0
         lookup = fixture.with_suffix(".urls.json")
         urls = {}
         if self.original_urls and self.findings is None and lookup.is_file():
@@ -290,10 +292,16 @@ class Showcase:
         if self.findings:
             start = self.session.posts[0].timestamp
             self.audit_markers = [
-                ((post.timestamp - start).total_seconds(), position, bool(finding.alerts))
+                ((post.timestamp - start).total_seconds(), position, finding)
                 for position, post in enumerate(self.session.posts, start=1)
                 if (finding := self.findings.get(post.post_id)) is not None
             ]
+        self.likely_positions = tuple(position for _, position, finding in self.audit_markers
+                                      if finding.review_note is not None)
+        if self.likely_positions:
+            self.likely_button.pack(side="left", pady=(5, 0))
+        else:
+            self.likely_button.pack_forget()
         self.lead_posts = self._find_lead_posts()
         duration_seconds = self.session.duration_seconds
         self.archive_mode = len(self.session.posts) > 80 or duration_seconds >= 3600
@@ -440,6 +448,8 @@ class Showcase:
         planted = is_planted(post)
         summary = f"Planted · {preview}" if planted else preview
         finding = self.findings.get(post.post_id) if self.findings is not None else None
+        if finding is not None and finding.review_note is not None:
+            summary = f"Likely disclosure · {finding.review_note}"
         live_alerts = frame.privacy.alerts if self.findings is None else ()
         tags = ("disclosure",) if live_alerts or (finding and finding.alerts) else ("planted",) if planted else ()
         elapsed = self.session.elapsed_seconds
@@ -452,11 +462,13 @@ class Showcase:
             self.privacy_status.set(f"Privacy alert · {post.author_id} · {categories}\n{preview}")
         if finding:
             self.privacy_counts["alerts" if finding.alerts else "suppressed"] += 1
+            if finding.review_note is not None:
+                self.privacy_counts["likely"] += 1
             self._show_audit_summary(post, finding, "Last contact pattern")
         self.edges = frame.edges
 
     def _show_audit_summary(self, post: Post, finding: Finding, label: str) -> None:
-        preview = " ".join(post.text.split())
+        preview = " ".join((finding.review_note or post.text).split())
         if len(preview) > 160:
             preview = preview[:157].rsplit(" ", 1)[0] + "…"
         categories = ", ".join(finding.categories)
@@ -510,14 +522,23 @@ class Showcase:
 
     def _inspect_audit_post(self, position: int) -> None:
         post = self.session.posts[position - 1]
+        self.selected_audit_position = position
         self._pause()
         self._update_controls()
         if (finding := self.findings.get(post.post_id)) is not None:
             self._show_audit_summary(post, finding, "Selected contact pattern")
         preview = self._post_preview(post)
         if finding is not None:
+            if finding.review_note and finding.review_note not in post.text:
+                preview = f"{finding.review_note}\n\n{preview}"
             preview = f"{finding.decision}\n\n{preview}"
         show_redacted_post(self.root, preview)
+
+    def _inspect_next_likely(self) -> None:
+        if self.likely_positions:
+            position = next((position for position in self.likely_positions if position > self.selected_audit_position),
+                            self.likely_positions[0])
+            self._inspect_audit_post(position)
 
     def reveal_publisher_control(self) -> None:
         self.publisher_control_revealed = True
@@ -1114,10 +1135,14 @@ class Showcase:
         unit = "hour" if hours == 1 else f"{hours} hours"
         canvas.create_text(left, 20, text=f"Posts per {unit}", fill=TEXT, anchor="w",
                            font=("Segoe UI", 12, "bold"))
-        candidates = canvas.create_text(left, 43, text=f"●  {counts['alerts']:,} detector candidates",
-                                        fill=LEAD_COLOR, anchor="w", font=("Segoe UI", 10))
-        canvas.create_text(canvas.bbox(candidates)[2] + 16, 43, text=f"●  {counts['suppressed']:,} context-suppressed",
-                           fill=MUTED, anchor="w", font=("Segoe UI", 10))
+        legend = [(f"●  {counts['alerts'] - counts['likely']:,} candidates", LEAD_COLOR),
+                  (f"●  {counts['suppressed']:,} suppressed", MUTED)]
+        if self.likely_positions:
+            legend.insert(0, (f"◆  {counts['likely']:,} likely disclosures", ACCENT))
+        legend_x = left
+        for label, color in legend:
+            item = canvas.create_text(legend_x, 43, text=label, fill=color, anchor="w", font=("Segoe UI", 10))
+            legend_x = canvas.bbox(item)[2] + 16
 
         def y_at(volume: int) -> float:
             return bottom - (bottom - top) * volume / self.audit_peak
@@ -1145,9 +1170,9 @@ class Showcase:
         self.audit_cursor = canvas.create_line(left, top - 14, left, bottom, fill=ACCENT, tags="privacy-replay-cursor")
         self._update_audit_cursor()
 
-        pins: list[tuple[float, float, int, bool]] = []
+        pins: list[tuple[float, float, int, Finding]] = []
         pin_rows = range(top - 14, bottom - 4, 10)
-        for elapsed, position, alerted in self.audit_markers:
+        for elapsed, position, finding in self.audit_markers:
             if position > reviewed:
                 break
             x = x_at(elapsed)
@@ -1157,14 +1182,19 @@ class Showcase:
             preferred = bar_top - 9
             free_rows = (row for row in pin_rows if all(abs(row - y) >= 10 for y in nearby))
             y = min(free_rows, key=lambda row: abs(row - preferred), default=preferred)
-            pins.append((x, y, position, alerted))
-            stem_color = "#aa805d" if alerted else "#75899d"
+            pins.append((x, y, position, finding))
+            stem_color = ACCENT if finding.review_note else "#aa805d" if finding.alerts else "#75899d"
             canvas.create_line(x, y, x, min(bar_top + 2, bottom), fill=stem_color, tags="privacy-pattern-stem")
 
-        for x, y, position, alerted in pins:
-            color = LEAD_COLOR if alerted else MUTED
-            marker = canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, activefill=TEXT,
-                                        outline=PANEL, tags="privacy-pattern-marker")
+        for x, y, position, finding in pins:
+            if finding.review_note is not None:
+                marker = canvas.create_polygon(x, y - 5, x + 5, y, x, y + 5, x - 5, y, fill=ACCENT,
+                                               activefill=TEXT, outline=PANEL,
+                                               tags=("privacy-pattern-marker", "reviewed-disclosure"))
+            else:
+                color = LEAD_COLOR if finding.alerts else MUTED
+                marker = canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, activefill=TEXT,
+                                            outline=PANEL, tags="privacy-pattern-marker")
             self.audit_items[marker] = position
 
     def _update_audit_cursor(self) -> None:

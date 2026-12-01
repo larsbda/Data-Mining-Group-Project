@@ -13,14 +13,20 @@ from .prepare_replay import prepare
 from .redacted_text import redact_text
 
 
+EXPANDED_PRIVACY_REPLAY = "showcase-privacy-expanded.jsonl"
+
+
 @dataclass(frozen=True)
 class Finding:
     categories: tuple[str, ...]
     alerts: tuple[str, ...]
     contexts: tuple[ContactContext, ...] = ()
+    review_note: str | None = None
 
     @property
     def decision(self) -> str:
+        if self.review_note is not None:
+            return "Likely personal disclosure · Manual review"
         status = "Detector candidate" if self.alerts else "Suppressed by context"
         return " · ".join((status, *(context.value for context in self.contexts)))
 
@@ -63,7 +69,32 @@ def load_findings(path: Path, posts: list[Post]) -> dict[str, Finding]:
         categories, alerts = tuple(item["categories"]), tuple(item["alerts"])
         if key not in identifiers or not set(alerts) <= set(categories) <= {"email", "phone"}:
             raise ValueError("invalid privacy audit finding")
-        findings[key] = Finding(categories, alerts, tuple(ContactContext(context) for context in item.get("contexts", ())))
+        note = item.get("review_note")
+        if note is not None and ("email" not in alerts or not isinstance(note, str) or not note.strip()):
+            raise ValueError("invalid privacy audit review note")
+        findings[key] = Finding(categories, alerts, tuple(ContactContext(context) for context in item.get("contexts", ())),
+                                redact_text(note) if note is not None else None)
+    return findings
+
+
+def load_replay_findings(fixture: Path, posts: list[Post]) -> dict[str, Finding]:
+    """Attach the optional manual review to the matching August replay."""
+    findings = load_findings(fixture.with_suffix(".privacy.json"), posts)
+    report = fixture.parent / "privacy-expanded-review.json"
+    if fixture.name != EXPANDED_PRIVACY_REPLAY or not report.is_file():
+        return findings
+    review = json.loads(report.read_text(encoding="utf-8-sig"))
+    if review["submissions"] != len(posts):
+        raise ValueError("the manual privacy review does not match the replay size")
+    ordered = list(replay(posts))
+    for item in review["likely_personal_email_exposures"]:
+        key, position, note = item["replay_id"], item["position"], item["signal"]
+        finding = findings.get(key)
+        if (type(position) is not int or not 1 <= position <= len(ordered)
+                or ordered[position - 1].post_id != key or ordered[position - 1].subreddit != item["community"]
+                or finding is None or "email" not in finding.alerts or not isinstance(note, str) or not note.strip()):
+            raise ValueError("a manually reviewed privacy case does not match the replay")
+        findings[key] = replace(finding, review_note=redact_text(note))
     return findings
 
 

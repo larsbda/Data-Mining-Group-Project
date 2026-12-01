@@ -73,7 +73,7 @@ The clock runs from the first post in each replay. Posts appear when the clock r
 
 Click a link-sharing edge to see every shared story and its posting gap in the fixed-height details panel. Scroll the panel for longer lists. Choose **Inspect posts** to compare the two accounts’ posts side by side. Each column shows the original URL variant that account posted when a lookup is available. For a historical sharing edge this is the closest observed pair for each story. For an active alert it includes the pairs that triggered the alert.
 
-In **Real privacy audit**, the cursor follows replay time and each bar grows as posts arrive in its time bin. The expanded archive uses six-hour bins. Amber pins mark detector candidates and gray pins mark patterns suppressed by context. Each pin sits at the post’s replay time and connects to the top of the corresponding volume bar. Click a pin or double-click a stream row to read the redacted post.
+In **Real privacy audit**, the cursor follows replay time and each bar grows as posts arrive in its time bin. The expanded archive uses six-hour bins. Mint diamonds mark the two manually reviewed likely personal disclosures, amber pins mark other detector candidates, and gray pins mark patterns suppressed by context. Click a pin or double-click a stream row to read the redacted post. **Show likely disclosures** cycles through the reviewed examples without waiting for replay.
 
 When the sharing map finishes, it counts URLs shared by multiple accounts and pairs that shared two or more URLs. It selects the drawn edge with the most shared URLs and breaks ties using the posting gaps. Use **Inspect posts** to open the posts for that edge.
 
@@ -128,7 +128,7 @@ The privacy exporter automatically compiles the timeline markers, context decisi
 
 ### Prepare the expanded privacy replay
 
-The August 1–28, 2024 follow-up screened 8,803 unique submissions from r/techsupport, r/sysadmin, r/learnprogramming, r/webdev, r/HomeNetworking, r/Outlook, and r/Office365. It uses the same rules as the 1,060-post July pilot. Pattern matching selected 71 posts, and context rules suppressed 13. For evaluation, manual inspection of the 58 remaining detector candidates yielded two likely personal email exposures. One author included what they described as their own address in an email spoofing question. Another included an address they described as belonging to their personal account in a sign-in question. Account ownership and intent are unknown. The sample emphasizes technical support and email discussions, so these counts describe this sample.
+The August 1–28, 2024 follow-up screened 8,803 unique submissions from r/techsupport, r/sysadmin, r/learnprogramming, r/webdev, r/HomeNetworking, r/Outlook, and r/Office365. It uses the same rules as the 1,060-post July pilot. Pattern matching selected 71 posts, and context rules suppressed 13. For evaluation, manual inspection of the 58 remaining detector candidates yielded two likely personal email exposures. One author included what they described as their own address in an email spoofing question. Another included an address they described as belonging to their personal account in a sign-in question. Account ownership and intent are unknown. The sample emphasizes technical support and email discussions, so these counts describe this sample. The replay reads those optional labels from `data/interim/privacy-expanded-review.json`. The portable bundle preserves the labels and redacted paraphrases in its prepared replay files.
 
 The import combines 112 bounded [Arctic Shift submissions responses](https://github.com/ArthurHeitmann/arctic_shift/blob/master/api/README.md#search), requesting `id,author,created_utc,subreddit,title,selftext` with an ascending sort and up to 100 results per window. For each community, use windows starting August 1, 8, 15, and 22 and additional one-day windows starting two, four, and six days after each date. Most of the four initial windows span seven days. The August 15 r/learnprogramming window spans one day. Import the saved `data/raw/privacy-expanded-*.json` responses together. The importer deduplicates overlapping windows.
 
@@ -442,7 +442,7 @@ python -m src.review_coordination data/interim/secondary-mixed.jsonl --cohort da
 1. Play **Real sharing map**. Point out how many URLs recur across accounts and how many pairs shared multiple distinct URLs. Open **Inspect posts** on the selected edge to compare the titles and posting gaps.
 2. Select **Next demo** for **12 shared articles** and inspect one of the matched URLs.
 3. Play **Live alert + redaction**. Invite a vote on which pair coordinated intentionally, then click both alerts to show their context.
-4. Play **Real privacy audit**. Let someone choose an amber pin, then explain why the second pass left most flagged posts inconclusive.
+4. Play **Real privacy audit**. Open a mint diamond or use **Show likely disclosures**, then compare the evidence with an amber candidate pin.
 
 ### Workstreams
 

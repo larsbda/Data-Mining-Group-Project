@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -10,8 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from src.stream import load_posts
 
 from .prepare_replay import CAMPAIGN_REPLAY
-from .privacy_audit import load_findings
-from .redacted_text import redact_text
+from .privacy_audit import EXPANDED_PRIVACY_REPLAY, load_replay_findings
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,19 +20,12 @@ SHARING_ASSETS = (
     "showcase-four-subreddits.posts.json",
     "showcase-four-subreddits.urls.json",
 )
-PRIVACY_REPLAYS = ("showcase-privacy-expanded.jsonl", "showcase-privacy.jsonl")
+PRIVACY_REPLAYS = (EXPANDED_PRIVACY_REPLAY, "showcase-privacy.jsonl")
 
 
-def _portable_privacy_replay(path: Path) -> str:
+def _portable_privacy_assets(path: Path) -> tuple[str, str]:
     posts = load_posts(path)
-    findings = load_findings(path.with_suffix(".privacy.json"), posts)
-    report = path.parent / "privacy-expanded-review.json"
-    summaries = {}
-    if path.name == PRIVACY_REPLAYS[0] and report.is_file():
-        reviewed = json.loads(report.read_text(encoding="utf-8"))
-        summaries = {item["replay_id"]: redact_text(item["signal"])
-                     for item in reviewed.get("likely_personal_email_exposures", ())}
-
+    findings = load_replay_findings(path, posts)
     rows = []
     for post in posts:
         finding = findings.get(post.post_id)
@@ -41,10 +33,11 @@ def _portable_privacy_replay(path: Path) -> str:
         if finding is not None:
             markers = ", ".join(f"[{category.upper()} REDACTED]" for category in finding.categories)
             text += f"\nContact patterns masked · {markers}"
-            if post.post_id in summaries:
-                text += f"\n{summaries[post.post_id]}"
+            if finding.review_note:
+                text += f"\n{finding.review_note}"
         rows.append(replace(post, text=text, urls=()).to_json())
-    return "\n".join(rows) + "\n"
+    sidecar = json.dumps({"posts": len(posts), "findings": {key: asdict(value) for key, value in findings.items()}})
+    return "\n".join(rows) + "\n", sidecar
 
 
 def build_bundle(output: Path, *, root: Path = ROOT) -> None:
@@ -72,15 +65,17 @@ def build_bundle(output: Path, *, root: Path = ROOT) -> None:
     campaign = (case, case.with_suffix(".urls.json"), case.with_suffix(".posts.json"))
     if all(path.is_file() for path in campaign):
         assets.extend(campaign)
-    privacy_text = _portable_privacy_replay(privacy)
+    privacy_text, privacy_findings = _portable_privacy_assets(privacy)
     output.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=output.parent, suffix=".zip", delete=False) as temporary:
         staging = Path(temporary.name)
     try:
         with ZipFile(staging, "w", compression=ZIP_DEFLATED) as archive:
-            for path in (*source, *assets, privacy.with_suffix(".privacy.json")):
+            for path in (*source, *assets):
                 archive.write(path, f"{PACKAGE}/{path.relative_to(root).as_posix()}")
             archive.writestr(f"{PACKAGE}/{privacy.relative_to(root).as_posix()}", privacy_text)
+            archive.writestr(f"{PACKAGE}/{privacy.with_suffix('.privacy.json').relative_to(root).as_posix()}",
+                             privacy_findings)
         staging.replace(output)
     finally:
         staging.unlink(missing_ok=True)
