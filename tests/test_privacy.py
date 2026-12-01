@@ -1,10 +1,36 @@
 import unittest
+from datetime import datetime, timezone
 
 from src.privacy import ContactContext, scan
+from src.privacy_followup import Outcome, audit, explain_match
 from src.privacy_triage import ReviewTier, review_tier
+from src.stream import Post
 
 
 class PrivacyScanTests(unittest.TestCase):
+    def test_followup_checks_original_values_and_distinguishes_technical_context(self):
+        cases = (
+            ("Sign-in error code: -2025550179", Outcome.LIKELY_FALSE_POSITIVE, "error_or_reference_number"),
+            ("MIME Content-ID:\n\n<thread@mailer.testsite.org>", Outcome.LIKELY_FALSE_POSITIVE,
+             "technical_email_shaped_identifier"),
+            ("My email is fern@example.net.", Outcome.LIKELY_FALSE_POSITIVE, "example_address_or_domain"),
+            ("My email is fern@privacy-sample.edu.", Outcome.LIKELY_EXPOSURE, "first_person_account_or_contact"),
+            ("> My email is fern@privacy-sample.edu.", Outcome.INCONCLUSIVE, "quoted_log_or_embedded_value"),
+            ("Assignment help\n\nContact me at fern@privacy-sample.edu for assistance with coursework.",
+             Outcome.LIKELY_FALSE_POSITIVE, "public_offer_or_contact"),
+        )
+        for text, outcome, reason in cases:
+            with self.subTest(reason=reason):
+                decision = explain_match(text, scan(text).matches[0])
+                self.assertEqual((decision.outcome, decision.reason), (outcome, reason))
+
+    def test_followup_keeps_mixed_posts_in_review_and_exports_counts_only(self):
+        text = "Use user@example.com. The reply came from fern@privacy-sample.edu."
+        report = audit([Post("id", "account", datetime(2024, 1, 1, tzinfo=timezone.utc), "test", text, ())])
+        self.assertEqual(report["original_context_alerts"]["outcomes"][Outcome.INCONCLUSIVE.value], 1)
+        self.assertEqual(report["original_context_alerts"]["outcomes"][Outcome.LIKELY_FALSE_POSITIVE.value], 0)
+        self.assertNotIn("privacy-sample.edu", repr(report))
+
     def test_offline_review_evaluates_local_ownership_and_technical_context(self):
         cases = (
             ("My email is fern@sample.edu.", ReviewTier.FIRST_PERSON),

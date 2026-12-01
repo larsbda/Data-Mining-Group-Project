@@ -38,7 +38,11 @@ _OWNED_SUFFIX = {name: re.compile(rf"^[\s)\]\"`]*\s+(?:is|was) my\s+(?:personal\
                  for name, label in (("email", _EMAIL_LABEL), ("phone", _PHONE_LABEL))}
 
 
-def _match_tier(text: str, match: ContactMatch) -> ReviewTier:
+def is_reserved_example_domain(host: str) -> bool:
+    return host in _RESERVED_DOMAINS or host.endswith((".example", ".invalid", ".test"))
+
+
+def match_tier(text: str, match: ContactMatch) -> ReviewTier:
     start, end = match.start, match.end
     before, after = text[max(0, start - 100):start], text[end:end + 100]
     line_start = text.rfind("\n", 0, start) + 1
@@ -47,8 +51,7 @@ def _match_tier(text: str, match: ContactMatch) -> ReviewTier:
     if match.category == "email":
         local, _, host = value.rpartition("@")
         placeholder = (
-            host in _RESERVED_DOMAINS
-            or host.endswith((".example", ".invalid", ".test"))
+            is_reserved_example_domain(host)
             or _PLACEHOLDER.fullmatch(local) is not None
             or any(_PLACEHOLDER.fullmatch(part) for part in re.split(r"[._-]", local))
             or "***" in value
@@ -75,7 +78,7 @@ def review_tier(text: str, result: PrivacyScan | None = None) -> ReviewTier:
         return ReviewTier.UNMATCHED
     if not result.alerts:
         return ReviewTier.SUPPRESSED
-    tiers = {_match_tier(text, match) for match in result.alerts}
+    tiers = {match_tier(text, match) for match in result.alerts}
     return next(tier for tier in ReviewTier if tier in tiers)
 
 
