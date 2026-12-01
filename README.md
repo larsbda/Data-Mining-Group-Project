@@ -67,7 +67,7 @@ For detector integration, use `from src.stream import load_posts, replay` and it
 python -m demo.showcase
 ```
 
-The default playlist opens on the four-subreddit sharing map. Select **Next demo** to reach **12 shared articles**, then continue through the synthetic live alert and redaction and the real privacy audit. Use **Play** to start each scene. The archive files live in `data/interim/`. The campaign scene appears when `showcase-ira-case.jsonl` is present. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. When the core archive playlist is incomplete, the app opens the bundled viral-burst and repeated-coordination scenes. Pass `--fixture PATH` to open a single replay.
+The default playlist opens on the four-subreddit sharing map. Select **Next demo** to reach **12 shared articles**, then continue through **Live alert + redaction** and the real privacy audit. Use **Play** to start each scene. The archive files live in `data/interim/`. The campaign scene appears when `showcase-ira-case.jsonl` is present. The July pilot files `showcase-privacy.jsonl` and `showcase-privacy.privacy.json` can stand in for the expanded audit. When the core archive playlist is incomplete, the app opens the bundled viral-burst and live-alert scenes. Pass `--fixture PATH` to open a single replay.
 
 The clock runs from the first post in each replay. Posts appear when the clock reaches their recorded offsets. The sharing map and privacy audit pick fixed replay rates that aim to finish within 11 and 12 seconds, respectively. In archive scenes, after about 0.8 seconds without a post, the clock jumps to the next post and labels the skipped time. Synthetic scenes run at 10×. **Pause** freezes the clock and feed together.
 
@@ -76,6 +76,8 @@ Click a link-sharing edge to see every shared story and its posting gap in the f
 In **Real privacy audit**, the cursor follows replay time and each bar grows as posts arrive in its time bin. The expanded archive uses six-hour bins. Amber pins mark detector candidates and gray pins mark patterns suppressed by context. Each pin sits at the post’s replay time and connects to the top of the corresponding volume bar. Click a pin or double-click a stream row to read the redacted post.
 
 When the sharing map finishes, it counts URLs shared by multiple accounts and pairs that shared two or more URLs. It selects the drawn edge with the most shared URLs and breaks ties using the posting gaps. Use **Inspect posts** to open the posts for that edge.
+
+In **Live alert + redaction**, both simulated pairs share two URLs with the same three-second gaps. Ask the audience to guess which pair coordinated intentionally, then click each alert to reveal the planted accounts and the independent bulletin feeds. The feed also masks a synthetic email. Launch the scene directly with `python -m demo.showcase --fixture demo/fixtures/alert-contrast.jsonl`.
 
 ### Share the offline showcase
 
@@ -150,7 +152,7 @@ python -m src.privacy_triage data/interim/privacy-holdout-archive.jsonl | Set-Co
 
 #### Explain the remaining privacy flags
 
-[Slide 8](poster/slides.html#privacy-followup) summarizes a second pass over the original text of 18,224 submissions. The pattern scan selected 143 posts, and the original context filter left 127. The second pass scored those 127 as 3 likely exposures, 14 likely false positives, and 110 inconclusive. The suspected false positives include 10 illustrative mailbox or domain patterns, two addresses marked as examples or replacements, one email-shaped MIME identifier, and one public tutoring offer. The original regex also caught three phone-shaped error codes that the first context filter had already suppressed.
+[Slide 8](poster/slides.html#privacy-followup) groups all 143 pattern matches from 18,224 submissions by context and shows which posts the first pass kept. The second pass scored the 127 retained flags as 3 likely exposures, 14 likely false positives, and 110 inconclusive. The suspected false positives include 10 illustrative mailbox or domain patterns, two addresses marked as examples or replacements, one email-shaped MIME identifier, and one public tutoring offer. The original regex also caught three phone-shaped error codes that the first context filter had already suppressed.
 
 ```powershell
 python -m src.privacy_followup data/interim/privacy-expanded-archive.jsonl data/interim/privacy-holdout-archive.jsonl | Set-Content -Encoding UTF8 output/privacy-followup.json
@@ -302,7 +304,7 @@ python -m src.evaluate --background data/interim/four-subreddit-archive.jsonl --
 
 Each `archive_stress` report uses the settings selected on synthetic development data. For each UTC day, take a midpoint among archive posts with at least 93 seconds of observation left. Select two external article URLs already seen by that time from each available popularity group. The groups contain URLs shared by one archive account or by multiple archive accounts that day. Put two artificial accounts into three separate replays of the same day, sharing both articles at the same starting time. The timing profiles use offsets of 0/2/30/33 seconds for tight sharing, 0/16/34/52 for delayed sharing, and 0/2/90/93 for spaced rounds. Original archive records retain their timestamps, text, and authors.
 
-The original 1,496-post pilot supplied 27 trials across five days and nine trials per timing profile. Four days had two eligible multi-account articles at the anchor. Mixed pairs contain one artificial and one archived account. Archive-only pairs come from an untouched run for each day and retain unknown coordination labels. The companion slides summarize this controlled evaluation.
+The original 1,496-post pilot supplied 27 trials across five days and nine trials per timing profile. Four days had two eligible multi-account articles at the anchor. Mixed pairs contain one artificial and one archived account. Archive-only pairs come from untouched archive traffic and retain unknown coordination labels.
 
 | Rule | Tight pairs caught | Delayed pairs caught | Spaced pairs caught | Mixed pairs | Archive-only pairs |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -312,6 +314,37 @@ The original 1,496-post pilot supplied 27 trials across five days and nine trial
 | Time-weighted archive score | 5/9 | 0/9 | 5/9 | 3 | 0 |
 
 The time-weighted score caught all ten tight or spaced pairs in the one-archive-account group and zero of eight in the multi-account group. Each article can contribute at most about 0.22 or 0.18 at gaps of 2 or 3 seconds when at least two archived accounts also shared it. The total falls below the frozen 0.5 cutoff. This exposes a limit of carrying a cutoff tuned on small synthetic scenarios into more popular news stories.
+
+The companion slides use the same protocol and frozen settings on the expanded 10,843-post archive. All 21 days had eligible URLs in both popularity groups, for 126 trials and 42 per timing profile.
+
+```sh
+python -m src.evaluate --background data/interim/sharing-expanded-archive.jsonl --output output/sharing-expanded-evaluation.json
+```
+
+| Rule | Tight pairs caught | Delayed pairs caught | Spaced pairs caught | Mixed flags across trials | Unique flags in the unmodified archive |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Timing only | 42/42 | 0/42 | 42/42 | 268 | 502 |
+| One shared URL | 42/42 | 0/42 | 42/42 | 13 | 4 |
+| Two distinct shared URLs | 42/42 | 0/42 | 0/42 | 0 | 0 |
+| Time-weighted archive score | 21/42 | 0/42 | 21/42 | 6 | 0 |
+
+#### Vary timing and include labeled benign controls
+
+```sh
+python -m src.evaluate --background data/interim/sharing-expanded-archive.jsonl --varied-stress --output output/coordination-challenge.json
+```
+
+The additional challenge reuses both URL-popularity groups on each of the 21 archive days. A fixed seed varies the within-link gap (3–7 seconds), the spacing between rounds (55–65 seconds between completed matches), and the posting order of cross-community trios. The two benign controls simulate independent feeds with exactly the same observable timings and URLs as a paired planted trial, or a pair repeatedly sharing a single story. The live thresholds stay fixed. Archived accounts retain unknown labels.
+
+| Simulated case | Trials with an alert, one-link rule | Trials with an alert, two-link rule |
+| --- | ---: | ---: |
+| Planted pair near the posting-gap cutoff | 35/42 | 15/42 |
+| Benign syndication matched to that pair | 35/42 | 15/42 |
+| Planted pair near the repeat window | 42/42 | 23/42 |
+| Planted cross-community trio | 42/42 | 42/42 |
+| Benign pair sharing one distinct story | 35/42 | 0/42 |
+
+The two-link rule alerted on 85 of 126 possible trio edges and all three edges in 10 of 42 trios. It produced zero mixed flags in the 210 challenge trials. The matched controls isolate a limitation of the available signals. Both scenarios generate equivalent inputs to the link rule, even though their simulated intent differs. The control flag rates describe these constructed cases.
 
 The `privacy` section compares pattern-only and contextual alerts on 11 labeled synthetic posts. In this set, context filtering removes three false category alerts while both modes miss one obfuscated email and one obfuscated phone number.
 
@@ -407,7 +440,9 @@ python -m src.review_coordination data/interim/secondary-mixed.jsonl --cohort da
 ### The 60-second demo
 
 1. Play **Real sharing map**. Point out how many URLs recur across accounts and how many pairs shared multiple distinct URLs. Open **Inspect posts** on the selected edge to compare the titles and posting gaps.
-2. Select **Next demo** for **12 shared articles** and inspect one of the matched URLs. The remaining scenes let visitors try live redaction or explore the real privacy audit.
+2. Select **Next demo** for **12 shared articles** and inspect one of the matched URLs.
+3. Play **Live alert + redaction**. Invite a vote on which pair coordinated intentionally, then click both alerts to show their context.
+4. Play **Real privacy audit**. Let someone choose an amber pin, then explain why the second pass left most flagged posts inconclusive.
 
 ### Workstreams
 
