@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from src.archive_stress import build_stress_cases, score_stress_cases
 from src.coordination import normalize_url
+from src.coordination_challenge import build_challenge, score_challenge
 from src.evaluate import _predict_live
 from src.stream import Post
 
@@ -21,6 +22,32 @@ def archive() -> list[Post]:
 
 
 class ArchiveStressTests(unittest.TestCase):
+    def test_varied_challenge_matches_control_evidence_and_labels_pairs(self):
+        posts = archive()
+        pilot = build_stress_cases(posts)
+        cases = build_challenge(pilot, seed=12)
+        self.assertEqual(cases, build_challenge(pilot, seed=12))
+        self.assertEqual(len(cases), 10)
+        positive, _, trio, benign, single_story = cases[:5]
+        self.assertTrue(positive.coordinated)
+        self.assertFalse(benign.coordinated)
+        self.assertEqual(positive.added, benign.added)
+        self.assertEqual(len(trio.accounts), 3)
+        self.assertEqual(len({url for post in single_story.added for url in post.urls}), 1)
+        existing = {post.author_id for post in posts}
+        identifiers = {post.post_id for post in posts}
+        for case in cases:
+            self.assertTrue(existing.isdisjoint(case.accounts))
+            self.assertTrue(identifiers.isdisjoint(post.post_id for post in case.added))
+            self.assertLessEqual(case.added[-1].timestamp, posts[-1].timestamp)
+
+        report = score_challenge(
+            cases, lambda combined: _predict_live(combined, mode="links", gap_seconds=5, min_shared_links=2),
+        )["families"]
+        self.assertEqual(report["near_post_gap"]["trials_with_alert"], report["benign_matched_syndication"]["trials_with_alert"])
+        self.assertEqual(report["single_community_trio"]["labeled_pairs"], 6)
+        self.assertEqual(report["benign_single_story"]["flagged_labeled_pairs"], 0)
+
     def test_same_previously_observed_articles_and_anchor_across_profiles(self):
         posts = archive()
         cases = build_stress_cases(posts)

@@ -12,6 +12,7 @@ from statistics import median
 from typing import Literal
 
 from .archive_stress import StressCase, build_stress_cases, score_stress_cases
+from .coordination_challenge import CHALLENGE_SEED, build_challenge, score_challenge
 from .coordination import CoordinationDetector, Pair
 from .privacy import scan
 from .stream import Post, load_posts, replay
@@ -245,8 +246,12 @@ def _score_privacy(use_context: bool) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--background", type=Path, help="optional unlabeled archive replay JSONL for background counts and planted stress cases")
+    parser.add_argument("--varied-stress", action="store_true",
+                        help="also test varied schedules, trios, and labeled benign lookalikes on the background")
     parser.add_argument("--output", type=Path, help="write the JSON report to this file")
     args = parser.parse_args()
+    if args.varied_stress and args.background is None:
+        parser.error("--varied-stress requires --background")
     if args.background and args.output and args.background.resolve() == args.output.resolve():
         parser.error("the output file must differ from the background replay")
     try:
@@ -255,7 +260,8 @@ def main() -> None:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
     development, holdout = _scenarios()
-    stress_cases = build_stress_cases(background) if background is not None else None
+    stress_cases = build_stress_cases(background) if background is not None else []
+    challenge = build_challenge(stress_cases) if args.varied_stress else []
     report = {}
     for name, mode, min_shared_links in (("timing", "timing", 1), ("single_link", "links", 1), ("links", "links", 2)):
         candidates = [_score_live(development, mode, gap, min_shared_links=min_shared_links) for gap in (2, 5, 10)]
@@ -271,8 +277,12 @@ def main() -> None:
             alerts = predict(background)
             result["unlabeled_background"] = {"posts": len(background), "unique_flagged_pairs": len(alerts)}
             result["archive_stress"] = score_stress_cases(stress_cases, predict)
+            if args.varied_stress:
+                result["varied_stress"] = {"seed": CHALLENGE_SEED, **score_challenge(challenge, predict)}
         report[name] = result
-    report["temporal_archive"] = _temporal_report(development, holdout, background, stress_cases=stress_cases)
+    report["temporal_archive"] = _temporal_report(
+        development, holdout, background, stress_cases=stress_cases if background is not None else None,
+    )
     report["privacy"] = {
         "patterns_only": _score_privacy(use_context=False),
         "with_context": _score_privacy(use_context=True),
