@@ -6,6 +6,7 @@ import math
 import time
 import tkinter as tk
 from collections import Counter
+from collections.abc import Callable, Iterable
 from itertools import islice, pairwise
 from pathlib import Path
 from tkinter import ttk
@@ -18,9 +19,9 @@ from .post_inspector import PostComparison, show_comparisons, show_redacted_post
 from .prepare_evidence import EvidenceCase, load_cases
 from .prepare_lead import ArchiveLead
 from .prepare_replay import CAMPAIGN_REPLAY, FIXTURES, is_planted
-from .privacy_audit import Finding, load_findings
+from .privacy_audit import ActivityTimeline, Finding, load_findings
 from .session import ReplayClock, ReplayFrame, ReplaySession
-from .stress_results import StressComparison, show_stress_results
+from .sharing_map import SharingGroup, prepare_sharing_layout
 
 
 SYNTHETIC_SCENARIOS = {
@@ -29,6 +30,11 @@ SYNTHETIC_SCENARIOS = {
 }
 LIVE_SPEED = 10
 ARCHIVE_SPEED = 8 * 3600
+SHARING_MAP_TARGET_SECONDS = 11
+PRIVACY_AUDIT_TARGET_SECONDS = 12
+SHARING_MAP_REPLAY = "showcase-four-subreddits.jsonl"
+ARCHIVE_GRAPH_REDRAW_INTERVAL = 0.1
+SHARING_MAP_DOT_RADIUS = 1
 MAX_ARCHIVE_IDLE_SECONDS = 0.8
 LONG_ARCHIVE_TARGET_SECONDS = 36
 CLOCK_REFRESH_MS = 40
@@ -49,19 +55,26 @@ RECENT_DOT = "#a1c5ef"
 ARCHIVE_STORY_PREFIX = "story.example/archive/"
 
 
+def _faint_link(color: str) -> str:
+    channels = []
+    for index in (1, 3, 5):
+        foreground = int(color[index:index + 2], 16)
+        background = int(PANEL[index:index + 2], 16)
+        channels.append(f"{round(0.52 * foreground + 0.48 * background):02x}")
+    return "#" + "".join(channels)
+
+
 def _default_scenarios(interim: Path) -> dict[str, Path]:
-    sharing = interim / "showcase-four-subreddits.jsonl"
-    lead = interim / "showcase-real-lead.jsonl"
+    sharing = interim / SHARING_MAP_REPLAY
     privacy = next((path for path in (interim / "showcase-privacy-expanded.jsonl", interim / "showcase-privacy.jsonl")
                     if path.is_file() and path.with_suffix(".privacy.json").is_file()), None)
-    if privacy is None or not all(path.is_file() for path in (sharing, lead, lead.with_suffix(".lead.json"))):
+    if privacy is None or not sharing.is_file():
         return SYNTHETIC_SCENARIOS.copy()
     scenarios = {"Real sharing map": sharing}
     campaign = interim / CAMPAIGN_REPLAY
     if campaign.is_file():
         scenarios["12 shared articles"] = campaign
     scenarios.update({
-        "Real archive lead": lead,
         "Live alert + redaction": SYNTHETIC_SCENARIOS["Repeated coordination"],
         "Real privacy audit": privacy,
     })
@@ -93,7 +106,9 @@ class Showcase:
         self.graph_articles: dict[int, str] = {}
         self.overview_nodes: dict[str, int] = {}
         self.overview_lanes: dict[str, int] = {}
-        self.recent_dots: set[str] = set()
+        self.overview_fills: dict[str, str] = {}
+        self.overview_links: dict[Pair, tuple[int, str, int]] = {}
+        self.sharing_points: dict[str, tuple[float, float]] = {}
         self.graph_view: tuple[int, int] | None = None
         self.timer: str | None = None
         self.clock = ReplayClock(speed=LIVE_SPEED, duration_seconds=0.0)
@@ -190,21 +205,34 @@ class Showcase:
 
         graph_panel = ttk.Frame(body, padding=14, style="Panel.TFrame")
         graph_panel.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
-        self.panel_title = ttk.Label(graph_panel, text="Account graph", style="PanelTitle.TLabel")
-        self.panel_title.pack(anchor="w")
+        graph_header = ttk.Frame(graph_panel, style="Panel.TFrame")
+        graph_header.pack(fill="x")
+        self.panel_title = ttk.Label(graph_header, text="Account graph", style="PanelTitle.TLabel")
+        self.panel_title.pack(side="left")
+        self.group_picker = ttk.Combobox(graph_header, width=21, state="disabled")
+        self.group_picker.bind("<<ComboboxSelected>>", self._select_sharing_group)
         self.graph = tk.Canvas(graph_panel, background=PANEL, highlightthickness=0, height=130)
         self.graph.pack(fill="both", expand=True)
         self.graph.bind("<Configure>", self._draw_graph)
         self.graph.bind("<Button-1>", self._select_edge)
         ttk.Label(graph_panel, textvariable=self.graph_legend, style="Legend.TLabel").pack(anchor="w", pady=(0, 8))
 
-        evidence = ttk.Label(graph_panel, textvariable=self.evidence, style="Panel.TLabel", anchor="nw", justify="left")
-        evidence.pack(fill="x")
-        evidence.bind("<Configure>", lambda event: evidence.configure(wraplength=event.width))
+        evidence_area = ttk.Frame(graph_panel, style="Panel.TFrame")
+        evidence_area.pack(fill="x")
+        self.evidence_label = ttk.Label(evidence_area, textvariable=self.evidence, style="Panel.TLabel",
+                                        anchor="nw", justify="left")
+        self.evidence_label.bind("<Configure>", lambda event: self.evidence_label.configure(wraplength=event.width))
+        self.map_evidence = ttk.Frame(evidence_area, style="Panel.TFrame")
+        self.map_details = tk.Text(self.map_evidence, width=1, height=5, wrap="word", state="disabled",
+                                   font=("TkDefaultFont", 11), background=BACKGROUND, foreground=TEXT,
+                                   borderwidth=0, highlightthickness=0, padx=7, pady=4)
+        self.map_details.pack(side="left", fill="x", expand=True)
+        details_scroll = ttk.Scrollbar(self.map_evidence, orient="vertical", command=self.map_details.yview)
+        details_scroll.pack(side="right", fill="y")
+        self.map_details.configure(yscrollcommand=details_scroll.set)
         actions = ttk.Frame(graph_panel, style="Panel.TFrame")
         actions.pack(fill="x")
         self.inspect_button = ttk.Button(actions, text="Inspect posts", command=self.inspect_posts)
-        self.stress_button = ttk.Button(actions, text="Compare link rules", command=self.open_stress_results)
         self.publisher_button = ttk.Button(actions, text="Reveal publisher control", command=self.reveal_publisher_control)
 
     def next_scenario(self) -> None:
@@ -227,6 +255,7 @@ class Showcase:
         self._pause()
         fixture = self.scenarios[self.scenario.get()]
         posts = load_posts(fixture)
+        self.is_sharing_map = fixture.name == SHARING_MAP_REPLAY
         sidecar = fixture.with_suffix(".lead.json")
         self.lead = ArchiveLead.load(sidecar, posts) if sidecar.is_file() else None
         self.publisher_control_revealed = False
@@ -235,13 +264,10 @@ class Showcase:
             raise ValueError("the real privacy replay requires its .privacy.json sidecar")
         self.findings: dict[str, Finding] | None = load_findings(audit, posts) if audit.is_file() else None
         self.sharing_totals: tuple[int, int] | None = None
-        self.stress_results = None
-        evaluation = fixture.with_suffix(".evaluation.json")
-        if self.findings is None and self.lead is None and evaluation.is_file():
-            self.stress_results = StressComparison.load(evaluation, len(posts))
         self.privacy_counts: Counter[str] = Counter()
-        self.audit_markers: list[tuple[int, bool]] = []
+        self.audit_markers: list[tuple[float, int, bool]] = []
         self.audit_items: dict[int, int] = {}
+        self.audit_cursor: int | None = None
         lookup = fixture.with_suffix(".urls.json")
         urls = {}
         if self.original_urls and self.findings is None and lookup.is_file():
@@ -251,11 +277,24 @@ class Showcase:
         previews = fixture.with_suffix(".posts.json")
         self.post_previews = json.loads(previews.read_text(encoding="utf-8")) if previews.is_file() else {}
         self.session = ReplaySession(posts)
+        self.audit_timeline = ActivityTimeline.from_posts(self.session.posts) if self.findings is not None else None
+        self.audit_volume = [0] * len(self.audit_timeline.totals) if self.audit_timeline else []
+        self.audit_peak = max(1, max(self.audit_timeline.totals)) if self.audit_timeline else 1
+        if self.findings:
+            start = self.session.posts[0].timestamp
+            self.audit_markers = [
+                ((post.timestamp - start).total_seconds(), position, bool(finding.alerts))
+                for position, post in enumerate(self.session.posts, start=1)
+                if (finding := self.findings.get(post.post_id)) is not None
+            ]
         self.lead_posts = self._find_lead_posts()
         duration_seconds = self.session.duration_seconds
         self.archive_mode = len(self.session.posts) > 80 or duration_seconds >= 3600
         speed = ARCHIVE_SPEED if self.archive_mode else LIVE_SPEED
-        if self.archive_mode:
+        if self.archive_mode and (self.is_sharing_map or self.findings is not None):
+            target_seconds = SHARING_MAP_TARGET_SECONDS if self.is_sharing_map else PRIVACY_AUDIT_TARGET_SECONDS
+            speed = max(speed, math.ceil(duration_seconds / (target_seconds * 3600)) * 3600)
+        elif self.archive_mode:
             gaps = ((later.timestamp - earlier.timestamp).total_seconds() / speed
                     for earlier, later in pairwise(self.session.posts))
             estimated_seconds = sum(min(gap, MAX_ARCHIVE_IDLE_SECONDS) for gap in gaps)
@@ -269,6 +308,24 @@ class Showcase:
         self.community_count = len(communities)
         self.community_indices = {name: index for index, (name, _) in enumerate(communities.most_common())}
         self.overview_positions = self._overview_positions()
+        self.sharing_layout = prepare_sharing_layout(self.session.posts) if self.is_sharing_map else None
+        self.sharing_colors = ({author: group.color for author, group in self.sharing_layout.group_by_account.items()}
+                               if self.sharing_layout else {})
+        self.faint_sharing_colors = {color: _faint_link(color) for color in set(self.sharing_colors.values())}
+        self.sharing_group: SharingGroup | None = None
+        self.graph_dirty = False
+        self.last_graph_draw = 0.0
+        if self.sharing_layout is not None:
+            self.group_picker.configure(values=("All links", *(group.label for group in self.sharing_layout.groups)),
+                                        state="disabled")
+            self.group_picker.current(0)
+            self.group_picker.pack(side="right")
+            self.evidence_label.pack_forget()
+            self.map_evidence.pack(fill="x")
+        else:
+            self.group_picker.pack_forget()
+            self.map_evidence.pack_forget()
+            self.evidence_label.pack(fill="x")
         self.article_pair = None
         self.article_count = 0
         if self.archive_mode and self.findings is None and self.lead is None and len(self.overview_positions) == 2:
@@ -298,12 +355,16 @@ class Showcase:
         clock = self._clock(self.clock.elapsed_seconds)
         if self.clock_display.get() != clock:
             self.clock_display.set(clock)
+        if self.audit_cursor is not None:
+            self._update_audit_cursor()
         action = "Pause" if self.clock.running else "Replay" if self.session.finished else "Play"
         self.play_button.configure(text=action)
 
     def toggle_play(self) -> None:
         if self.clock.running:
             self._pause()
+            if self.graph_dirty:
+                self._refresh_graph()
         else:
             if self.session.finished:
                 self.reset()
@@ -347,6 +408,10 @@ class Showcase:
             if len(rows) > FEED_ROWS:
                 self.feed.delete(*rows[:-FEED_ROWS])
             self.feed.see(rows[-1])
+            self.graph_dirty = True
+        archive_graph = self.is_sharing_map or self.findings is not None
+        if self.graph_dirty and (not archive_graph or not self.clock.running
+                                 or now - self.last_graph_draw >= ARCHIVE_GRAPH_REDRAW_INTERVAL):
             self._refresh_graph()
         self._update_controls()
         if self.clock.running:
@@ -366,16 +431,16 @@ class Showcase:
         finding = self.findings.get(post.post_id) if self.findings is not None else None
         live_alerts = frame.privacy.alerts if self.findings is None else ()
         tags = ("disclosure",) if live_alerts or (finding and finding.alerts) else ("planted",) if planted else ()
-        timestamp = self._clock(self.session.elapsed_seconds)
+        elapsed = self.session.elapsed_seconds
+        timestamp = self._clock(elapsed)
         self.feed.insert("", "end", iid=str(self.session.position), values=(timestamp, post.author_id, summary), tags=tags)
+        if self.audit_timeline is not None:
+            self.audit_volume[self.audit_timeline.bin_index(elapsed)] += 1
         if live_alerts:
             categories = ", ".join(sorted({alert.category for alert in live_alerts}))
             self.privacy_status.set(f"Privacy alert · {post.author_id} · {categories}\n{preview}")
         if finding:
-            self.privacy_counts["patterns"] += 1
             self.privacy_counts["alerts" if finding.alerts else "suppressed"] += 1
-            self.privacy_counts.update(finding.categories)
-            self.audit_markers.append((self.session.position, bool(finding.alerts)))
             self._show_audit_summary(post, finding, "Last contact pattern")
         self.edges = frame.edges
 
@@ -387,14 +452,29 @@ class Showcase:
         self.privacy_status.set(f"{label} · {post.subreddit} · {categories}\n{finding.decision}\n{preview}")
 
     def _refresh_graph(self) -> None:
+        self.graph_dirty = False
+        self.last_graph_draw = time.monotonic()
         if self.selected_pair not in self.edges and self.selected_pair not in self.session.stories.pair_posts:
             self.selected_pair = self.article_pair if self.article_pair in self.session.stories.pair_posts else None
             if self.lead and self.session.finished:
                 self.selected_pair = self.lead.pair
         if self.session.finished and self.archive_mode and self.findings is None and self.lead is None and self.sharing_totals is None:
             self.sharing_totals = self.session.stories.sharing_counts()
+            if self.is_sharing_map and self.selected_pair is None:
+                self.selected_pair = self.session.stories.best_repeat_edge()
+            if self.sharing_layout:
+                self.group_picker.configure(state="readonly")
         self._show_evidence()
         self._draw_graph()
+
+    def _select_sharing_group(self, _event: tk.Event | None = None) -> None:
+        index = self.group_picker.current()
+        if self.sharing_layout is None or not self.session.finished or index < 0:
+            return
+        self.sharing_group = self.sharing_layout.groups[index - 1] if index else None
+        self.selected_pair = (self.sharing_group.featured_pair if self.sharing_group
+                              else self.session.stories.best_repeat_edge())
+        self._refresh_graph()
 
     def _select_edge(self, _event: tk.Event) -> None:
         current = self.graph.find_withtag("current")
@@ -430,23 +510,19 @@ class Showcase:
         self.publisher_control_revealed = True
         self._refresh_graph()
 
-    def open_stress_results(self) -> None:
-        if self.stress_results is not None:
-            show_stress_results(self.root, self.stress_results)
-
     def _show_evidence(self) -> None:
         lead = self.lead
         lead_selected = lead is not None and self.session.finished and self.selected_pair == lead.pair
         matches = self.edges.get(self.selected_pair, ())
         stories = self.session.stories.pair_posts.get(self.selected_pair, {})
+        if self.is_sharing_map:
+            self._show_sharing_evidence()
+            return
+        self.inspect_button.configure(state="normal")
         if self.findings is None and (lead_selected or matches or stories):
             self.inspect_button.pack(side="left", padx=(0, 5), pady=(5, 0))
         else:
             self.inspect_button.pack_forget()
-        if self.session.finished and self.stress_results is not None:
-            self.stress_button.pack(side="left", pady=(5, 0))
-        else:
-            self.stress_button.pack_forget()
         if lead_selected and lead.publisher_matched is not None and not self.publisher_control_revealed:
             self.publisher_button.pack(side="left", pady=(5, 0))
         else:
@@ -489,16 +565,21 @@ class Showcase:
             self.evidence.set("\n".join(lines))
             return
         if not matches:
+            summary = []
+            if self.sharing_totals is not None:
+                shared, repeated = self.sharing_totals
+                summary = [f"{shared:,} URLs shared by multiple accounts",
+                           f"{repeated:,} account pairs shared two or more URLs"]
             if stories and self.selected_pair:
-                details = [f"{self._story_name(url)} · {self._gap(*stories[url])} apart"
-                           for url in sorted(stories)[:3]]
-                self.evidence.set("\n".join([f"{' ↔ '.join(self.selected_pair)} · {len(stories)} shared URL(s)", *details]))
+                unit = "URL" if len(stories) == 1 else "URLs"
+                pair_label = f"{' ↔ '.join(self.selected_pair)} · {len(stories)} shared {unit}"
+                closest = sorted(stories, key=lambda url: stories[url][1].timestamp - stories[url][0].timestamp)
+                details = [f"{self._story_name(url)} · {self._gap(*stories[url])} apart" for url in closest[:2]]
+                self.evidence.set("\n".join([*summary, pair_label, *details]))
             elif self.lead:
                 self.evidence.set("The retrospective result appears when the archive finishes.")
-            elif self.sharing_totals is not None:
-                shared, repeated = self.sharing_totals
-                self.evidence.set(f"{shared:,} URLs shared by multiple accounts\n"
-                                  f"{repeated:,} account pairs shared two or more URLs")
+            elif summary:
+                self.evidence.set("\n".join(summary))
             else:
                 overlap = self.session.stories.community_overlap.most_common(1)
                 if overlap:
@@ -517,6 +598,34 @@ class Showcase:
             stories = ", ".join(self._story_name(url) for url in match.urls) if self.archive_mode else ", ".join(match.urls)
             lines.append(f"+{when} · {gap:g}s apart · {stories}")
         self.evidence.set("\n".join(lines))
+
+    def _show_sharing_evidence(self) -> None:
+        pair = self.selected_pair
+        stories = self.session.stories.pair_posts.get(pair, {})
+        if self.sharing_group is not None:
+            shared, repeated = self.sharing_group.urls, self.sharing_group.repeat_edges
+        else:
+            shared, repeated = self.sharing_totals or (0, 0)
+        lines = []
+        if self.sharing_totals is not None:
+            lines.append(f"{shared:,} distinct shared URLs · {repeated:,} repeat-sharing pairs")
+        if pair and stories:
+            unit = "URL" if len(stories) == 1 else "URLs"
+            lines.append(f"{' ↔ '.join(pair)} · {len(stories)} shared {unit}")
+            for url, (first, second) in sorted(stories.items(), key=lambda item: item[1][1].timestamp - item[1][0].timestamp):
+                lines.append(f"{self._story_name(url)} · {self._gap(first, second)} apart")
+        else:
+            lines.append("Select an edge to inspect the shared links.")
+        self.inspect_button.configure(state="normal" if stories else "disabled")
+        self.inspect_button.pack(side="left", padx=(0, 5), pady=(5, 0))
+        self.publisher_button.pack_forget()
+        evidence = "\n".join(lines)
+        self.evidence.set(evidence)
+        if evidence != self.map_details.get("1.0", "end-1c"):
+            self.map_details.configure(state="normal")
+            self.map_details.replace("1.0", "end", evidence)
+            self.map_details.configure(state="disabled")
+            self.map_details.yview_moveto(0)
 
     def _find_lead_posts(self) -> tuple[list[Post], list[Post]] | None:
         if self.lead is None:
@@ -591,7 +700,7 @@ class Showcase:
         active = {url for match in matches for url in match.urls}
         comparisons = [self._compare_posts(pair, match.first, match.second, match.urls) for match in reversed(matches)]
         comparisons.extend(self._compare_posts(pair, *stories[url], (url,)) for url in sorted(stories.keys() - active))
-        show_comparisons(self.root, comparisons)
+        show_comparisons(self.root, comparisons, stacked=self.is_sharing_map)
 
     def _compare_posts(self, pair: Pair, first: Post, second: Post, stories: tuple[str, ...]) -> PostComparison:
         by_account = {post.author_id: self._post_preview(post, evidence=stories) for post in (first, second)}
@@ -617,8 +726,10 @@ class Showcase:
             return f"Story {key.removeprefix(ARCHIVE_STORY_PREFIX)}"
         return key.removeprefix("story.example/planted/").capitalize()
 
-    def _draw_edges(self, positions: dict[str, tuple[float, float]], colors: dict[str, str]) -> None:
-        for pair in self.edges:
+    def _draw_edges(
+        self, pairs: Iterable[Pair], positions: dict[str, tuple[float, float]], colors: dict[str, str],
+    ) -> None:
+        for pair in pairs:
             (x1, y1), (x2, y2) = (positions[author] for author in pair)
             stroke = TEXT if pair == self.selected_pair else colors.get(pair[0], ACCENT)
             matches = self.edges[pair]
@@ -626,78 +737,181 @@ class Showcase:
             cross_subreddit = any(match.first.subreddit != match.second.subreddit for match in matches)
             dash = (7, 4) if cross_subreddit else ()
             edge = self.graph.create_line(
-                x1, y1, x2, y2, fill=stroke, width=min(6, 2 + strength), activewidth=8, dash=dash, tags="overlay",
+                x1, y1, x2, y2, fill=stroke, width=min(6, 2 + strength), activewidth=8, dash=dash,
+                tags="overlay",
             )
             self.graph_edges[edge] = pair
 
+    def _draw_story_links(
+        self, pairs: set[Pair], position: Callable[[str], tuple[float, float]],
+        moved: set[str], colors: dict[str, str],
+    ) -> None:
+        canvas = self.graph
+        for pair in self.overview_links.keys() - pairs:
+            item, _, _ = self.overview_links.pop(pair)
+            canvas.delete(item)
+        relayer = False
+        stories = self.session.stories.pair_posts
+        for pair in pairs:
+            a, b = pair
+            selected = pair == self.selected_pair
+            stroke = TEXT if selected and not self.is_sharing_map else colors.get(a, LINE)
+            if self.is_sharing_map:
+                width = min(len(stories[pair]), 4)
+                if width == 1:
+                    stroke = self.faint_sharing_colors.get(stroke, stroke)
+            else:
+                width = 3 if selected else 1
+            existing = self.overview_links.get(pair)
+            if existing is None:
+                item = canvas.create_line(*position(a), *position(b), fill=stroke, width=width,
+                                          activewidth=5, tags="story-link")
+                relayer = True
+            else:
+                item, previous_stroke, previous_width = existing
+                if a in moved or b in moved:
+                    canvas.coords(item, *position(a), *position(b))
+                if (stroke, width) != (previous_stroke, previous_width):
+                    canvas.itemconfigure(item, fill=stroke, width=width)
+            if self.is_sharing_map and width > 1 and (existing is None or existing[2] == 1):
+                canvas.addtag_withtag("repeat-story-link", item)
+                relayer = True
+            self.overview_links[pair] = (item, stroke, width)
+            self.graph_edges[item] = pair
+        if relayer:
+            canvas.tag_lower("story-link", "account-dot")
+            if self.is_sharing_map:
+                canvas.tag_raise("repeat-story-link", "story-link")
+        if self.selected_pair in self.overview_links:
+            item, _, _ = self.overview_links[self.selected_pair]
+            canvas.tag_raise(item, "story-link")
+
+    def _draw_selected_sharing_edge(self, pair: Pair, position: Callable[[str], tuple[float, float]]) -> None:
+        canvas = self.graph
+        endpoints = [position(author) for author in pair]
+        tags = ("overlay",)
+        coordinates = (*endpoints[0], *endpoints[1])
+        for color, width in ((BACKGROUND, 8), (TEXT, 3)):
+            item = canvas.create_line(*coordinates, fill=color, width=width, tags=tags)
+            self.graph_edges[item] = pair
+
+        radius = 4
+        for author, (x, y) in zip(pair, endpoints):
+            marker = canvas.create_oval(x - radius, y - radius, x + radius, y + radius,
+                                        outline=TEXT, width=2, fill=BACKGROUND, tags=tags)
+            label = canvas.create_text(x, y - radius - 6, text=author, anchor="s", fill=TEXT,
+                                       font=("TkDefaultFont", 9, "bold"), tags=(*tags, "selected-sharing-label"))
+            left, top, right, bottom = canvas.bbox(label)
+            badge = canvas.create_rectangle(left - 4, top - 2, right + 4, bottom + 2,
+                                            fill=BACKGROUND, outline=LINE, tags=tags)
+            canvas.tag_lower(badge, label)
+            for item in (marker, label, badge):
+                self.graph_edges[item] = pair
+
+    def _overview_point(self, author: str, lane: int, width: int, height: int) -> tuple[float, float]:
+        x, y = self.overview_positions[author]
+        if self.community_count == 2:
+            left, right = self._lane_bounds(lane, width)
+            return left + 8 + x * (right - left - 16), 32 + y * max(1, height - 44)
+        if self.community_count > 2:
+            left, top, right, bottom = self._tile_bounds(lane, width, height)
+            return left + x * (right - left), top + 19 + y * max(1, bottom - top - 19)
+        return x * width, y * height
+
+    def _prepare_sharing_points(self, width: int, height: int) -> None:
+        if self.sharing_layout is None:
+            return
+        for author, community in self.sharing_layout.community_by_account.items():
+            lane = self.community_indices[community]
+            if self.community_count == 2:
+                lane *= 2
+            self.sharing_points[author] = self._overview_point(author, lane, width, height)
+
     def _draw_overview(self, width: int, height: int, story_groups: list[list[str]]) -> None:
         recent = set(self.session.recent_authors)
+        alert_pairs = self.edges.keys()
+        story_pairs = self.session.stories.pair_posts.keys() - alert_pairs
+        if self.sharing_group:
+            accounts = self.sharing_group.accounts
+            story_pairs.intersection_update(self.sharing_group.pairs)
+            alert_pairs = {pair for pair in alert_pairs if pair[0] in accounts and pair[1] in accounts}
         colors = {
             author: CLUSTER_COLORS[index % len(CLUSTER_COLORS)]
-            for index, group in enumerate(connected_groups(self.edges))
+            for index, group in enumerate(connected_groups(alert_pairs))
             for author in group
         }
 
-        story_colors = {author: STORY_GROUP_COLORS[index % len(STORY_GROUP_COLORS)]
-                        for index, group in enumerate(story_groups) for author in group}
+        story_colors = (self.sharing_colors if self.sharing_layout is not None else
+                        {author: STORY_GROUP_COLORS[index % len(STORY_GROUP_COLORS)]
+                         for index, group in enumerate(story_groups) for author in group})
+        visible = self.session.authors_seen
+        linked = {author for pair in story_pairs for author in pair}
+        if self.sharing_group:
+            visible = visible & self.sharing_group.accounts
+        elif self.sharing_layout:
+            visible = (visible & self.sharing_layout.background_accounts) | recent | colors.keys() | linked
+        for author in self.overview_nodes.keys() - visible:
+            self.graph.delete(self.overview_nodes.pop(author))
+            self.overview_lanes.pop(author, None)
+            self.overview_fills.pop(author)
+
+        locations: dict[str, tuple[float, float]] = {}
 
         def position(author: str) -> tuple[float, float]:
-            x, y = self.overview_positions[author]
-            if self.community_count == 2:
-                lane = self.overview_lanes[author]
-                left, right = self._lane_bounds(lane, width)
-                return left + 8 + x * (right - left - 16), 32 + y * max(1, height - 44)
-            if self.community_count > 2:
-                left, top, right, bottom = self._tile_bounds(self.overview_lanes[author], width, height)
-                return left + x * (right - left), top + 19 + y * max(1, bottom - top - 19)
-            return x * width, y * height
+            if author not in locations:
+                if self.sharing_layout:
+                    locations[author] = self.sharing_points[author]
+                else:
+                    locations[author] = self._overview_point(author, self.overview_lanes.get(author, 0), width, height)
+            return locations[author]
 
         moved = set()
-        if self.community_count == 2:
+        if self.sharing_layout is None and self.community_count == 2:
             left, right = self.primary_communities
-            for author, memberships in self.session.communities_by_author.items():
+            for author in visible:
+                memberships = self.session.communities_by_author[author]
                 lane = 0 if memberships == {left} else 2 if memberships == {right} else 1
                 if self.overview_lanes.get(author) != lane:
                     self.overview_lanes[author] = lane
                     moved.add(author)
-        elif self.community_count > 2:
-            for author, counts in self.session.community_post_counts.items():
-                community = counts.most_common(1)[0][0]
+        elif self.sharing_layout is None and self.community_count > 2:
+            for author in visible:
+                counts = self.session.community_post_counts[author]
+                community = max(counts, key=counts.__getitem__)
                 lane = self.community_indices[community]
                 if self.overview_lanes.get(author) != lane:
                     self.overview_lanes[author] = lane
                     moved.add(author)
-        for author in moved | (self.session.authors_seen - self.overview_nodes.keys()):
+        radius = SHARING_MAP_DOT_RADIUS if self.is_sharing_map else 2
+        for author in moved | (visible - self.overview_nodes.keys()):
             x, y = position(author)
-            bounds = (x - 2, y - 2, x + 2, y + 2)
+            bounds = (x - radius, y - radius, x + radius, y + radius)
             if author in self.overview_nodes:
                 self.graph.coords(self.overview_nodes[author], *bounds)
             else:
-                self.overview_nodes[author] = self.graph.create_oval(*bounds, fill=ACCOUNT_DOT, outline="", tags="account-dot")
-        for author in recent ^ self.recent_dots:
+                self.overview_nodes[author] = self.graph.create_oval(*bounds, outline="", tags="account-dot")
+        for author in visible:
             fill = RECENT_DOT if author in recent else ACCOUNT_DOT
-            self.graph.itemconfigure(self.overview_nodes[author], fill=fill)
-        self.recent_dots = recent
+            if author in linked:
+                fill = story_colors.get(author, fill)
+            if self.overview_fills.get(author) != fill:
+                self.graph.itemconfigure(self.overview_nodes[author], fill=fill)
+                self.overview_fills[author] = fill
 
-        for a, b in self.session.stories.pair_posts.keys() - self.edges.keys():
-            selected = self.selected_pair == (a, b)
-            color = TEXT if selected else story_colors.get(a, LINE)
-            edge = self.graph.create_line(*position(a), *position(b), fill=color, width=2 if selected else 1,
-                                          activewidth=5, tags=("overlay", "story-link"))
-            self.graph_edges[edge] = (a, b)
-        if self.session.stories.pair_posts:
-            self.graph.tag_lower("story-link", "account-dot")
-        for author, color in story_colors.items():
-            if author not in colors:
-                x, y = position(author)
-                self.graph.create_oval(x - 3, y - 3, x + 3, y + 3, fill=color, outline="", tags="overlay")
-
+        self._draw_story_links(story_pairs, position, moved, story_colors)
         positions = {author: position(author) for author in colors}
-        self._draw_edges(positions, colors)
+        self._draw_edges(alert_pairs, positions, colors)
         for author, (x, y) in positions.items():
             color = colors[author]
-            self.graph.create_oval(x - 6, y - 6, x + 6, y + 6, fill=PANEL, outline=color, width=2, tags="overlay")
-            self.graph.create_oval(x - 3, y - 3, x + 3, y + 3, fill=color, outline="", tags="overlay")
+            radius = 6
+            self.graph.create_oval(x - radius, y - radius, x + radius, y + radius, fill=PANEL, outline=color,
+                                   width=2, tags="overlay")
+            radius /= 2
+            self.graph.create_oval(x - radius, y - radius, x + radius, y + radius, fill=color, outline="",
+                                   tags="overlay")
+
+        if self.is_sharing_map and self.selected_pair in story_pairs:
+            self._draw_selected_sharing_edge(self.selected_pair, position)
 
         if self.lead and self.session.finished:
             a, b = self.lead.pair
@@ -734,8 +948,8 @@ class Showcase:
         width, height = canvas.winfo_width(), canvas.winfo_height()
         if width <= 1 or height <= 1:
             return
-        if self.findings is not None:
-            self._draw_privacy_audit(width, height)
+        if self.audit_timeline is not None:
+            self._draw_privacy_audit(width, height, self.audit_timeline)
             return
         if self.article_pair is not None:
             self._draw_article_matches(width, height, self.article_pair)
@@ -746,7 +960,10 @@ class Showcase:
             self.graph_view = view
             self.overview_nodes.clear()
             self.overview_lanes.clear()
-            self.recent_dots.clear()
+            self.overview_fills.clear()
+            self.overview_links.clear()
+            self.sharing_points.clear()
+            self._prepare_sharing_points(width, height)
             if self.community_count == 2:
                 self._draw_lanes(width, height)
             elif self.community_count > 2:
@@ -758,15 +975,25 @@ class Showcase:
         self.graph_edges.clear()
         seen = len(self.session.authors_seen)
         groups = len(connected_groups(self.edges))
-        story_groups = self.session.stories.multi_story_groups()
+        story_groups = [] if self.sharing_layout else self.session.stories.multi_story_groups()
         legend = f"{seen:,} accounts · {len(story_groups)} shared-story groups · {groups} alert clusters"
         if self.lead and self.session.finished:
             legend = f"{seen:,} accounts · Archive review lead"
-        self.graph_legend.set(legend)
         if not seen:
             canvas.create_text(width / 2, height / 2, text="Play to watch accounts arrive", fill=MUTED, tags="overlay")
-            return
-        self._draw_overview(width, height, story_groups)
+        else:
+            self._draw_overview(width, height, story_groups)
+        if self.sharing_layout:
+            if self.sharing_group:
+                legend = f"{self.sharing_group.label} · {len(self.sharing_group.pairs):,} drawn links"
+            else:
+                total_links = len(self.session.stories.pair_posts)
+                legend = (f"{len(self.overview_nodes):,} of {seen:,} accounts shown"
+                          f" · {len(self.overview_links):,} of {total_links:,} links shown")
+            if groups:
+                legend += f" · {groups} alert clusters"
+            legend += "\nThicker lines represent more distinct shared URLs."
+        self.graph_legend.set(legend)
 
     def _draw_article_matches(self, width: int, height: int, pair: Pair) -> None:
         canvas = self.graph
@@ -809,40 +1036,89 @@ class Showcase:
                 row.append(canvas.create_text(x, y, text=post.subreddit, fill=color, font=("Segoe UI", 9)))
             self.graph_articles.update((item, article) for item in row)
 
-    def _draw_privacy_audit(self, width: int, height: int) -> None:
+    def _draw_privacy_audit(self, width: int, height: int, timeline: ActivityTimeline) -> None:
         canvas = self.graph
         canvas.delete("all")
         self.graph_edges.clear()
         self.audit_items.clear()
+        self.audit_cursor = None
         counts = self.privacy_counts
         reviewed, total = self.session.position, len(self.session.posts)
         self.graph_legend.set(f"{reviewed:,} of {total:,} archived posts reviewed")
 
-        def label(x: float, y: float, text: str, size: int, color: str = TEXT) -> None:
-            canvas.create_text(x, y, text=text, fill=color, anchor="w", font=("Segoe UI", size, "bold" if size >= 18 else "normal"))
+        left, right = 42, width - 20
+        top, bottom = 76, height - 32
+        if right <= left or bottom <= top:
+            return
+        self.audit_plot_x = left, right
 
-        left, right = 20, width - 20
-        label(left, height * 0.12, f"{reviewed:,}", 31, TEXT)
-        label(left, height * 0.23, "Posts screened", 11, MUTED)
-        progress_y = height * 0.31
-        canvas.create_rectangle(left, progress_y, right, progress_y + 7, fill=LINE, outline="")
-        if reviewed and total:
-            canvas.create_rectangle(left, progress_y, left + (right - left) * reviewed / total, progress_y + 7, fill=ACCENT, outline="")
-        for position, alerted in self.audit_markers:
-            x = left + (right - left) * position / total
-            marker = canvas.create_line(x, progress_y - 6, x, progress_y + 13,
-                                        fill=LEAD_COLOR if alerted else TEXT, width=3, activewidth=7)
+        def x_at(elapsed: float) -> float:
+            return left + (right - left) * elapsed / timeline.span_seconds
+
+        hours = timeline.bin_seconds // 3600
+        unit = "hour" if hours == 1 else f"{hours} hours"
+        canvas.create_text(left, 20, text=f"Posts per {unit}", fill=TEXT, anchor="w",
+                           font=("Segoe UI", 12, "bold"))
+        candidates = canvas.create_text(left, 43, text=f"●  {counts['alerts']:,} detector candidates",
+                                        fill=LEAD_COLOR, anchor="w", font=("Segoe UI", 10))
+        canvas.create_text(canvas.bbox(candidates)[2] + 16, 43, text=f"●  {counts['suppressed']:,} context-suppressed",
+                           fill=MUTED, anchor="w", font=("Segoe UI", 10))
+
+        def y_at(volume: int) -> float:
+            return bottom - (bottom - top) * volume / self.audit_peak
+
+        for value in sorted({0, self.audit_peak // 2, self.audit_peak}):
+            y = y_at(value)
+            canvas.create_line(left, y, right, y, fill=LINE)
+            canvas.create_text(left - 7, y, text=f"{value:,}", fill=MUTED, anchor="e", font=("Segoe UI", 9))
+
+        bin_count = len(timeline.totals)
+        bar_width = (right - left) / bin_count
+        for index, volume in enumerate(self.audit_volume):
+            if volume:
+                x = left + index * bar_width
+                canvas.create_rectangle(x, y_at(volume), x + bar_width * 0.8, bottom,
+                                        fill="#5b8cb5", outline="", tags="privacy-volume-bar")
+
+        for index in sorted({round(bin_count * step / 4) for step in range(5)}):
+            x = x_at(index * timeline.bin_seconds)
+            day, hour = divmod(index * hours, 24)
+            caption = f"{day}d {hour}h" if day and hour else f"{day}d" if day else f"{hour}h"
+            canvas.create_line(x, bottom, x, bottom + 4, fill=LINE)
+            canvas.create_text(x, bottom + 15, text=caption, fill=MUTED, font=("Segoe UI", 9))
+
+        self.audit_cursor = canvas.create_line(left, top - 14, left, bottom, fill=ACCENT, tags="privacy-replay-cursor")
+        self._update_audit_cursor()
+
+        pins: list[tuple[float, float, int, bool]] = []
+        pin_rows = range(top - 14, bottom - 4, 10)
+        for elapsed, position, alerted in self.audit_markers:
+            if position > reviewed:
+                break
+            x = x_at(elapsed)
+            bar_top = y_at(self.audit_volume[timeline.bin_index(elapsed)])
+            # Stagger nearby pins vertically while keeping their x positions at the actual post times.
+            nearby = [y for pin_x, y, _, _ in pins if x - pin_x < 10]
+            preferred = bar_top - 9
+            free_rows = (row for row in pin_rows if all(abs(row - y) >= 10 for y in nearby))
+            y = min(free_rows, key=lambda row: abs(row - preferred), default=preferred)
+            pins.append((x, y, position, alerted))
+            stem_color = "#aa805d" if alerted else "#75899d"
+            canvas.create_line(x, y, x, min(bar_top + 2, bottom), fill=stem_color, tags="privacy-pattern-stem")
+
+        for x, y, position, alerted in pins:
+            color = LEAD_COLOR if alerted else MUTED
+            marker = canvas.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, activefill=TEXT,
+                                        outline=PANEL, tags="privacy-pattern-marker")
             self.audit_items[marker] = position
 
-        summaries = (("Pattern-matched posts", counts["patterns"], TEXT),
-                     ("Detector candidates", counts["alerts"], ACCENT),
-                     ("Suppressed by context", counts["suppressed"], MUTED))
-        for index, (title, count, color) in enumerate(summaries):
-            y = height * (0.45 + index * 0.15)
-            label(left, y, title, 13, color)
-            canvas.create_text(right, y, text=f"{count:,}", anchor="e", fill=color, font=("Segoe UI", 22, "bold"))
-            canvas.create_line(left, y + 20, right, y + 20, fill=LINE)
-        label(left, height * 0.94, f"Email patterns: {counts['email']:,}   ·   Phone patterns: {counts['phone']:,}", 10, MUTED)
+    def _update_audit_cursor(self) -> None:
+        if self.audit_cursor is None or self.audit_timeline is None:
+            return
+        left, right = self.audit_plot_x
+        x = left + (right - left) * self.clock.elapsed_seconds / self.audit_timeline.span_seconds
+        _, top, _, bottom = self.graph.coords(self.audit_cursor)
+        self.graph.coords(self.audit_cursor, x, top, x, bottom)
 
 
 def main() -> None:

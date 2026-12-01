@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare, save_original_urls
+from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare, save_original_urls, save_post_previews
 from demo.session import ReplayClock, ReplaySession
 from src.coordination import CoordinationDetector
 from src.stream import Post
@@ -90,6 +90,16 @@ class ShowcaseReplayTests(unittest.TestCase):
             prepared[0].post_id: {"0001": list(first_urls)},
             prepared[1].post_id: {"0001": list(second_urls)},
         })
+
+    def test_title_previews_omit_the_archived_body(self):
+        post = Post("one", "a", DEMO_START, "news", "Archived headline\n\nOriginal body",
+                    ("https://example.org/story",))
+        prepared = prepare([post], [])
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "demo.posts.json"
+            save_post_previews(output, [post], prepared, titles_only=True)
+            data = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(data, {prepared[0].post_id: "Archived headline"})
 
     def test_planted_privacy_survives_export_and_is_masked_by_session(self):
         archive = Post("source", "real-user", DEMO_START, "archive", "discard this", ())

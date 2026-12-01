@@ -18,13 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "AI3602-showcase"
 SHARING_ASSETS = (
     "showcase-four-subreddits.jsonl",
-    "showcase-four-subreddits.evaluation.json",
     "showcase-four-subreddits.posts.json",
     "showcase-four-subreddits.urls.json",
-    "showcase-real-lead.jsonl",
-    "showcase-real-lead.lead.json",
-    "showcase-real-lead.posts.json",
-    "showcase-real-lead.urls.json",
 )
 PRIVACY_REPLAYS = ("showcase-privacy-expanded.jsonl", "showcase-privacy.jsonl")
 

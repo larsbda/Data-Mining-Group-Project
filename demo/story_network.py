@@ -49,6 +49,17 @@ class StoryNetwork:
                               for pair in combinations(sorted(a for a in authors if shared_story_counts[a] > 1), 2))
         return len(stories), sum(count > 1 for count in pair_counts.values())
 
+    def best_repeat_edge(self) -> Pair | None:
+        """Select a drawn edge with the most shared URLs, breaking ties by posting gaps."""
+        pairs = (pair for pair, links in self.pair_posts.items() if len(links) >= 2)
+
+        def rank(pair: Pair) -> tuple[int, float, Pair]:
+            links = self.pair_posts[pair]
+            total_gap = sum((later.timestamp - earlier.timestamp).total_seconds() for earlier, later in links.values())
+            return -len(links), total_gap, pair
+
+        return min(pairs, key=rank, default=None)
+
     def multi_story_groups(self) -> list[list[str]]:
         """Group accounts linked by shared URLs, excluding single-story components."""
         groups = connected_groups(self.pair_posts)

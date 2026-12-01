@@ -2,18 +2,36 @@ import json
 import unittest
 from copy import deepcopy
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from demo.bundle import _portable_privacy_replay
-from demo.privacy_audit import prepare_audit
+from demo.privacy_audit import ActivityTimeline, prepare_audit
 from demo.privacy_review import build_review, compare_reviews
 from src.privacy import ContactContext
 from src.stream import Post
 
 
 class PrivacyAuditTests(unittest.TestCase):
+    def test_activity_bins_preserve_gaps_and_include_boundary_posts(self):
+        start = datetime(2024, 8, 1, tzinfo=timezone.utc)
+        posts = tuple(Post(str(index), "account", start + timedelta(minutes=offset), "support", "", ())
+                      for index, offset in enumerate((0, 15, 60, 180)))
+
+        timeline = ActivityTimeline.from_posts(posts)
+
+        self.assertEqual(timeline.bin_seconds, 3600)
+        self.assertEqual(timeline.totals, (2, 1, 0, 1))
+        self.assertEqual(timeline.bin_index(3600), 1)
+        self.assertEqual(timeline.span_seconds, 4 * 3600)
+
+    def test_activity_timeline_has_a_scale_without_posts(self):
+        timeline = ActivityTimeline.from_posts(())
+
+        self.assertEqual(timeline.totals, (0,))
+        self.assertGreater(timeline.span_seconds, 0)
+
     def test_portable_replay_keeps_findings_without_copying_post_text(self):
         timestamp = datetime(2024, 7, 1, tzinfo=timezone.utc)
         original = Post("source", "source-author", timestamp, "support",

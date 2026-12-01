@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -22,6 +23,34 @@ class Finding:
     def decision(self) -> str:
         status = "Detector candidate" if self.alerts else "Suppressed by context"
         return " · ".join((status, *(context.value for context in self.contexts)))
+
+
+@dataclass(frozen=True)
+class ActivityTimeline:
+    """Equal-width replay time bins for chronological posts."""
+
+    bin_seconds: int
+    totals: tuple[int, ...]
+
+    @property
+    def span_seconds(self) -> int:
+        return self.bin_seconds * len(self.totals)
+
+    def bin_index(self, elapsed_seconds: float) -> int:
+        return int(elapsed_seconds // self.bin_seconds)
+
+    @classmethod
+    def from_posts(cls, posts: tuple[Post, ...]) -> "ActivityTimeline":
+        if not posts:
+            return cls(3600, (0,))
+        first = posts[0].timestamp
+        span = (posts[-1].timestamp - first).total_seconds()
+        # Use whole hours and aim for about 112 bars on long replays.
+        bin_seconds = max(1, math.ceil(span / (112 * 3600))) * 3600
+        counts = [0] * (int(span // bin_seconds) + 1)
+        for post in posts:
+            counts[int((post.timestamp - first).total_seconds() // bin_seconds)] += 1
+        return cls(bin_seconds, tuple(counts))
 
 
 def load_findings(path: Path, posts: list[Post]) -> dict[str, Finding]:

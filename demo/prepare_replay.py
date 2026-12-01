@@ -100,11 +100,14 @@ def save_original_urls(path: Path, originals: list[Post], prepared: list[Post]) 
     path.write_text(json.dumps({"posts": posts}), encoding="utf-8")
 
 
-def save_post_previews(path: Path, originals: list[Post], prepared: list[Post]) -> None:
+def save_post_previews(path: Path, originals: list[Post], prepared: list[Post], *, titles_only: bool = False) -> None:
     """Write only the archived text needed for URL evidence inspection."""
     archive = (post for post in prepared if not is_planted(post))
-    previews = {display.post_id: redact_text(original.text) for original, display in zip(replay(originals), archive)
-                if display.urls and original.text.strip()}
+    previews = {}
+    for original, display in zip(replay(originals), archive):
+        text = original.text.partition("\n\n")[0] if titles_only else original.text
+        if display.urls and text.strip():
+            previews[display.post_id] = redact_text(text)
     path.write_text(json.dumps(previews, ensure_ascii=False), encoding="utf-8")
 
 
@@ -116,6 +119,7 @@ def main() -> None:
     parser.add_argument("--archive-only", action="store_true", help="omit the planted showcase events")
     parser.add_argument("--save-original-urls", action="store_true", help="also write a local URL lookup file")
     parser.add_argument("--save-post-previews", action="store_true", help="also write redacted archived post text for the inspector")
+    parser.add_argument("--preview-titles-only", action="store_true", help="write only titles in archived post previews")
     parser.add_argument("--review-report", type=Path, help="select a compact archive-only clip from src.review_coordination")
     parser.add_argument("--candidate-rank", type=int, default=1, help="one-based candidate rank in the review report")
     args = parser.parse_args()
@@ -134,8 +138,8 @@ def main() -> None:
         args.output.write_text("".join(event.to_json() + "\n" for event in events), encoding="utf-8")
         if args.save_original_urls:
             save_original_urls(lookup, originals, events)
-        if args.save_post_previews:
-            save_post_previews(previews, originals, events)
+        if args.save_post_previews or args.preview_titles_only:
+            save_post_previews(previews, originals, events, titles_only=args.preview_titles_only)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
     print(f"Wrote {len(events)} events to {args.output}")
