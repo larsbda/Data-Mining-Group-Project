@@ -253,14 +253,14 @@
 
     <div class="grid-4">
       <div class="card mint">
-        <div class="stat mint">1,496</div>
+        <div class="stat mint">10,843</div>
         <h3>Real Sharing Archive</h3>
-        <p>4 subreddits (July 5–9, 2024): 50 shared URLs, 3 cross-subreddit story groups, 0 repeat-sharing pairs.</p>
+        <p>Archived posts from four subreddits over three weeks. Playback shows 502 URLs shared by multiple accounts.</p>
       </div>
       <div class="card blue">
-        <div class="stat blue">27</div>
-        <h3>Archive Stress Trials</h3>
-        <p>Planted pairs replayed inside real traffic to quantify the 1-link vs. 2-link precision-recall trade-off.</p>
+        <div class="stat blue">11</div>
+        <h3>Repeat-sharing Pairs</h3>
+        <p>Eleven pairs shared multiple distinct URLs. The selected pair shared articles from three publishers.</p>
       </div>
       <div class="card amber">
         <div class="stat amber">14,469</div>
@@ -344,7 +344,7 @@
   </section>
 
   <!-- SLIDE 3: Live Demo Walkthrough -->
-  <section class="slide">
+  <section id="walkthrough" class="slide">
     <div>
       <div class="eyebrow">Live Demo Guide</div>
       <h2>The Interactive Walkthrough</h2>
@@ -353,29 +353,24 @@
       </p>
     </div>
 
-    <div class="grid-3" style="margin: 12px 0; flex: 1; align-content: center;">
+    <div class="grid-2" style="margin: 12px 0; flex: 1; align-content: center;">
       <div class="card mint">
         <span class="step-tag">SCENE 1</span>
         <h3>Real Sharing Map</h3>
-        <p>Watch 1,496 posts form three cross-subreddit story groups. There are 50 shared URLs and zero repeat-sharing pairs. Select an edge to inspect its posts.</p>
+        <p>Replay 10,843 archived posts. At the end, inspect the selected pair’s three shared URLs and their posting gaps.</p>
       </div>
       <div class="card blue">
         <span class="step-tag">SCENE 2</span>
         <h3>12 Shared Articles</h3>
         <p>Two accounts in Reddit’s published influence-operation cohort shared 12 distinct articles. Click any row to compare the exact URLs and posting gap.</p>
       </div>
-      <div class="card amber">
-        <span class="step-tag">SCENE 3</span>
-        <h3>Real Archive Lead</h3>
-        <p>Reveal the publisher control to see why a pair that shared articles from one publisher tied its score in all 199 matched shuffles.</p>
-      </div>
       <div class="card purple">
-        <span class="step-tag">SCENE 4</span>
+        <span class="step-tag">SCENE 3</span>
         <h3>Live Alert + Redaction</h3>
         <p>A synthetic replay demonstrates a live coordination alert and redacts a personal email as the post arrives.</p>
       </div>
       <div class="card coral">
-        <span class="step-tag">SCENE 5</span>
+        <span class="step-tag">SCENE 4</span>
         <h3>Real Privacy Audit</h3>
         <p>Explore context decisions in 8,803 archived support posts. Click a timeline mark to read its redacted post.</p>
       </div>
@@ -391,7 +386,7 @@
   <section class="slide">
     <div>
       <div class="eyebrow">Coordination Evaluation · Real Traffic</div>
-      <h2>Rule Trade-Offs Under Real Archive Traffic (27 Planted Trials)</h2>
+      <h2>Rule Trade-Offs in 27 Trials on the Original Archive Pilot</h2>
     </div>
 
     <div class="chart-wrap">
@@ -451,35 +446,7 @@
     </div>
   </section>
 
-  <!-- SLIDE 6: Shuffle Controls -->
-  <section class="slide">
-    <div>
-      <div class="eyebrow">Statistical Calibration · Historical Benchmarks</div>
-      <h2>Why Null Controls Matter in Real Reddit Archives</h2>
-    </div>
-
-    <div class="chart-wrap">
-      <img src="charts/03_shuffle_controls.png" alt="Shuffle controls calibration chart">
-    </div>
-
-    <div class="grid-2">
-      <div class="card amber">
-        <h3>The Publisher-Control Lesson</h3>
-        <p>In the 230-post Secondary Infektion sample, two non-cohort accounts shared 4 articles from one domain. A subreddit-day shuffle flags it (<strong>1/199</strong>), but holding publisher counts fixed makes the exact same pair tie <strong>199/199</strong> times.</p>
-      </div>
-      <div class="card blue">
-        <h3>Historical Influence-Op Reality Check</h3>
-        <p>On Reddit's published 2015–2018 IRA cohort (947 posts), live rules flagged <strong>0 pairs</strong>; ignoring timing, one cohort pair shared two links separated by 2.5 hours and 10 days (beaten in 91/199 shuffles).</p>
-      </div>
-    </div>
-
-    <div class="footer">
-      <span>Source: <code>src/calibrate_coordination.py</code> · <code>data/interim/showcase-real-lead.lead.json</code></span>
-      <span>6 / 8</span>
-    </div>
-  </section>
-
-  <!-- SLIDE 7: Published Influence Operation -->
+  <!-- SLIDE 6: Published Influence Operation -->
   <section id="ira-case" class="slide">
     <div>
       <div class="eyebrow">Historical Archive · September 20–29, 2016</div>
@@ -519,15 +486,15 @@
     <div class="card">
       <h3>18 communities and 4 publishers</h3>
       <p>The pair qualified after adding 1,192 posts from the same communities and dates. The replay lets you inspect all 12 matches.</p>
-      <p style="margin-top: 8px;">In the publisher-matched control, 176 of 199 shuffles matched or exceeded the pair’s time-weighted score.</p>
+      <p style="margin-top: 8px;">The pair’s sharing score falls within the baseline that accounts for publisher preferences.</p>
     </div>
     <div class="footer">
       <span>Sources · Alizadeh et al. (2020) Reddit replication data and Arctic Shift</span>
-      <span>7 / 8</span>
+      <span>6 / 8</span>
     </div>
   </section>
 
-  <!-- SLIDE 8: Privacy Audit & Takeaways -->
+  <!-- SLIDE 7: Privacy Audit & Takeaways -->
   <section class="slide">
     <div>
       <div class="eyebrow">Privacy Disclosure Audit · Takeaways</div>
@@ -554,7 +521,53 @@
     </div>
 
     <div class="footer">
-      <span>AI3602 Data Mining · Questions &amp; Live Demo Walkthrough</span>
+      <span>AI3602 Data Mining · Privacy Disclosure Audit</span>
+      <span>7 / 8</span>
+    </div>
+  </section>
+
+  <!-- SLIDE 8: Contact Flag Review -->
+  <section id="privacy-followup" class="slide">
+    <div>
+      <div class="eyebrow">Privacy Follow-up · 18,224 Archived Posts</div>
+      <h2>What the Privacy Flags Contained</h2>
+      <p class="subtitle">Pattern matching found 143 posts. The original context filter left 127 flags for a second pass on the original text.</p>
+    </div>
+
+    <div class="grid-3">
+      <div class="card mint">
+        <div class="stat mint">3</div>
+        <h3>Likely exposures</h3>
+        <p>Authors described the address as their own in sign-in or spoofing questions.</p>
+      </div>
+      <div class="card amber">
+        <div class="stat amber">14</div>
+        <h3>Likely false positives</h3>
+        <p>Examples, a mail identifier, and an invitation to contact a tutor.</p>
+      </div>
+      <div class="card blue">
+        <div class="stat blue">110</div>
+        <h3>Inconclusive</h3>
+        <p>102 had unclear ownership or purpose, seven came from quoted or technical context, and one was partially masked.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Why the pattern matched</h3>
+      <table class="case-activity" aria-label="Likely false-positive reasons">
+        <thead>
+          <tr><th scope="col">Pattern</th><th scope="col">What the original text showed</th><th scope="col">Posts</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Email format</td><td>10 sample mailbox or domain patterns and 2 addresses marked as illustrative or replaced</td><td>12 of the 127</td></tr>
+          <tr><td>Email format</td><td>A MIME <code>Content-ID</code> used an address-shaped identifier</td><td>1 of the 127</td></tr>
+          <tr><td>Email and ownership cue</td><td>A tutoring ad invited readers to contact the author</td><td>1 of the 127</td></tr>
+          <tr><td>Phone-shaped digits</td><td>Sign-in error codes. The first context filter had already suppressed these.</td><td>3 of the 143</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="footer">
+      <span>Rule estimates from the original archive text. Examples paraphrased for the showcase.</span>
       <span>8 / 8</span>
     </div>
   </section>
