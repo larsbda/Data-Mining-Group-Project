@@ -24,9 +24,14 @@ from .session import ReplayClock, ReplayFrame, ReplaySession
 from .sharing_map import SharingGroup, prepare_sharing_layout
 
 
+ALERT_COMPARISON_REPLAY = FIXTURES / "alert-contrast.jsonl"
+ALERT_COMPARISON_CONTEXT = {
+    ("Alder", "Birch"): ("Planted coordination", "Two simulated accounts shared two links on a common schedule."),
+    ("Cedar", "Dune"): ("Benign syndication", "Two independent simulated feeds reposted the same public notices."),
+}
 SYNTHETIC_SCENARIOS = {
     "Viral burst": FIXTURES / "viral.jsonl",
-    "Repeated coordination": FIXTURES / "coordination.jsonl",
+    "Live alert + redaction": ALERT_COMPARISON_REPLAY,
 }
 LIVE_SPEED = 10
 ARCHIVE_SPEED = 8 * 3600
@@ -75,7 +80,7 @@ def _default_scenarios(interim: Path) -> dict[str, Path]:
     if campaign.is_file():
         scenarios["12 shared articles"] = campaign
     scenarios.update({
-        "Live alert + redaction": SYNTHETIC_SCENARIOS["Repeated coordination"],
+        "Live alert + redaction": ALERT_COMPARISON_REPLAY,
         "Real privacy audit": privacy,
     })
     return scenarios
@@ -256,6 +261,8 @@ class Showcase:
         fixture = self.scenarios[self.scenario.get()]
         posts = load_posts(fixture)
         self.is_sharing_map = fixture.name == SHARING_MAP_REPLAY
+        self.is_alert_comparison = fixture.name == ALERT_COMPARISON_REPLAY.name
+        self.revealed_alert_pairs: set[Pair] = set()
         sidecar = fixture.with_suffix(".lead.json")
         self.lead = ArchiveLead.load(sidecar, posts) if sidecar.is_file() else None
         self.publisher_control_revealed = False
@@ -291,6 +298,8 @@ class Showcase:
         duration_seconds = self.session.duration_seconds
         self.archive_mode = len(self.session.posts) > 80 or duration_seconds >= 3600
         speed = ARCHIVE_SPEED if self.archive_mode else LIVE_SPEED
+        if self.is_alert_comparison:
+            speed = 5
         if self.archive_mode and (self.is_sharing_map or self.findings is not None):
             target_seconds = SHARING_MAP_TARGET_SECONDS if self.is_sharing_map else PRIVACY_AUDIT_TARGET_SECONDS
             speed = max(speed, math.ceil(duration_seconds / (target_seconds * 3600)) * 3600)
@@ -336,7 +345,9 @@ class Showcase:
             if 0 < (shared := len(links[a] & links[b])) <= MAX_ARTICLE_ROWS:
                 self.article_pair, self.article_count = (a, b), shared
         panel_title = "Shared articles" if self.article_pair else "Account graph"
-        if self.findings is not None:
+        if self.is_alert_comparison:
+            panel_title = "Live alert comparison"
+        elif self.findings is not None:
             panel_title = "Privacy audit"
         self.panel_title.configure(text=panel_title)
         self.graph_articles.clear()
@@ -487,6 +498,8 @@ class Showcase:
         pair = self.graph_edges.get(current[0]) if current else None
         if pair is not None:
             self.selected_pair = pair
+            if self.is_alert_comparison:
+                self.revealed_alert_pairs.add(pair)
             self._pause()
             self._update_controls()
             self._refresh_graph()
@@ -529,6 +542,11 @@ class Showcase:
             self.publisher_button.pack_forget()
         if self.findings is not None:
             self.evidence.set("Click a timeline mark or double-click a stream row to read the redacted post.")
+            return
+        if self.is_alert_comparison:
+            context = ALERT_COMPARISON_CONTEXT.get(self.selected_pair)
+            self.evidence.set(" · ".join(context) if context else
+                              "Both examples are simulated. Click a flagged pair to reveal its context.")
             return
         if self.article_pair:
             self.evidence.set("Click an article to compare its two posts." if stories else "Play to see each shared article appear.")
@@ -700,7 +718,7 @@ class Showcase:
         active = {url for match in matches for url in match.urls}
         comparisons = [self._compare_posts(pair, match.first, match.second, match.urls) for match in reversed(matches)]
         comparisons.extend(self._compare_posts(pair, *stories[url], (url,)) for url in sorted(stories.keys() - active))
-        show_comparisons(self.root, comparisons, stacked=self.is_sharing_map)
+        show_comparisons(self.root, comparisons, stacked=self.is_sharing_map or self.is_alert_comparison)
 
     def _compare_posts(self, pair: Pair, first: Post, second: Post, stories: tuple[str, ...]) -> PostComparison:
         by_account = {post.author_id: self._post_preview(post, evidence=stories) for post in (first, second)}
@@ -951,6 +969,9 @@ class Showcase:
         if self.audit_timeline is not None:
             self._draw_privacy_audit(width, height, self.audit_timeline)
             return
+        if self.is_alert_comparison:
+            self._draw_alert_comparison(width, height)
+            return
         if self.article_pair is not None:
             self._draw_article_matches(width, height, self.article_pair)
             return
@@ -994,6 +1015,40 @@ class Showcase:
                 legend += f" · {groups} alert clusters"
             legend += "\nThicker lines represent more distinct shared URLs."
         self.graph_legend.set(legend)
+
+    def _draw_alert_comparison(self, width: int, height: int) -> None:
+        canvas = self.graph
+        canvas.delete("all")
+        self.graph_edges.clear()
+        row_height = (height - 24) / len(ALERT_COMPARISON_CONTEXT)
+        seen = self.session.authors_seen
+        for index, (pair, (label, _)) in enumerate(ALERT_COMPARISON_CONTEXT.items()):
+            top = 8 + index * row_height
+            middle = top + row_height / 2
+            left, right = width * 0.25, width * 0.75
+            flagged = pair in self.edges
+            selected = pair == self.selected_pair
+            color = ACCENT if flagged else MUTED
+            title = f"Pair {index + 1}"
+            if pair in self.revealed_alert_pairs:
+                title = f"{title} · {label}"
+            items = [
+                canvas.create_rectangle(8, top, width - 8, top + row_height - 8, fill=BACKGROUND,
+                                        outline=TEXT if selected else LINE, width=2 if selected else 1),
+                canvas.create_text(width / 2, top + 18, text=title, fill=TEXT,
+                                   font=("TkDefaultFont", 11, "bold")),
+            ]
+            if all(author in seen for author in pair):
+                items.append(canvas.create_line(left, middle, right, middle, fill=color, width=4 if flagged else 1))
+            for author, x in zip(pair, (left, right)):
+                active = author in seen
+                items.append(canvas.create_oval(x - 5, middle - 5, x + 5, middle + 5,
+                                                fill=color if active else BACKGROUND, outline=color))
+                items.append(canvas.create_text(x, middle + 17, text=author, fill=TEXT if active else MUTED))
+            if flagged:
+                items.append(canvas.create_text(width / 2, middle + 18, text="Two-link alert", fill=color))
+                self.graph_edges.update((item, pair) for item in items)
+        self.graph_legend.set(f"{len(self.session.link_pairs)} flagged pairs · Click an alert to inspect")
 
     def _draw_article_matches(self, width: int, height: int, pair: Pair) -> None:
         canvas = self.graph

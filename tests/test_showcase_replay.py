@@ -4,13 +4,25 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from demo.prepare_replay import DEMO_START, PLANTED, is_planted, prepare, save_original_urls, save_post_previews
+from demo.prepare_replay import DEMO_START, FIXTURES, PLANTED, is_planted, prepare, save_original_urls, save_post_previews
 from demo.session import ReplayClock, ReplaySession
 from src.coordination import CoordinationDetector
-from src.stream import Post
+from src.stream import Post, load_posts
 
 
 class ShowcaseReplayTests(unittest.TestCase):
+    def test_comparison_replay_flags_both_pairs_with_identical_gaps_and_redacts_email(self):
+        posts = load_posts(FIXTURES / "alert-contrast.jsonl")
+        session = ReplaySession(posts)
+        frames = list(session.advance_until(session.duration_seconds))
+        pairs = frames[-1].edges
+        self.assertEqual(set(pairs), {("Alder", "Birch"), ("Cedar", "Dune")})
+        for matches in pairs.values():
+            self.assertEqual(len({url for match in matches for url in match.urls}), 2)
+            self.assertEqual([(match.second.timestamp - match.first.timestamp).total_seconds() for match in matches], [3, 3])
+        disclosed, = [frame for frame in frames if frame.privacy.alerts]
+        self.assertIn("[EMAIL REDACTED]", disclosed.privacy.redacted_text)
+
     def test_clock_runs_at_fixed_speed_and_resumes_from_the_visible_time(self):
         clock = ReplayClock(speed=7200, duration_seconds=36000)
         clock.resume(10.0)
