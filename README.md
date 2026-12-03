@@ -7,22 +7,6 @@ We combine our two pilot projects into one system that watches a stream of Reddi
 
 Local stream replay, both detectors, synthetic evaluations, and the offline showcase are available.
 
-## Course project brief
-
-The [AI3602 course project arrangements](COURSE_PROJECT_ARRANGEMENTS.md) cover team formation, suggested topics, grading, and Canvas submission requirements. This project builds on the course topics in streaming data algorithms and privacy protection.
-
-## Final Project Showcase announcement
-
-> Dear students,
->
-> The Final Project Showcase will take place on Tuesday, December 1, during periods 9–10 in Room 405, Dongxiayuan (东下院). To help us assign presentation spaces, please have one member of each group enter the group’s project topic and presentation format in the spreadsheet by 24:00 on November 25 (Beijing time). Please choose one of the following four formats:
->
-> 1. Live demo
-> 2. Slides
-> 3. Portrait poster
-> 4. Landscape poster
->
-> If your group chooses a live demo or slides, please bring your own laptop. If your group chooses a poster, please bring clear tape that can be removed without leaving marks or residue, scissors, and any other supplies needed to put up your poster. Thank you!
 
 ## Structure
 ```
@@ -36,9 +20,14 @@ src/
   evaluate.py      evaluation of both parts
   review_coordination.py  historical link and text matching
   benchmark_coordination.py  labeled-cohort archive benchmark
+  calibrate_coordination.py  shuffle baseline for ranked candidates
+  temporal_coordination.py  time-weighted pair scoring
+  archive_stress.py  planted pairs in unlabeled archive traffic
+  coordination_challenge.py  varied schedules and benign lookalikes
   community_signals.py  co-commenting and domain sharing
   mobilization.py  activity around a cross-subreddit link
-notebooks/       exploration
+  privacy_triage.py  ownership-cue triage of contact matches
+  privacy_followup.py  context reasons for remaining contact flags
 demo/            showcase demo
 poster/          poster and slides
 output/          results (not committed)
@@ -419,54 +408,8 @@ To build a titled replay, use the Arctic Shift [post lookup endpoint](https://gi
 
 In the 947-post historical sample, all titles were recovered and 736 met the minimum text length. The review surfaced one pair from the published cohort based on two rare shared links. Text similarity added no candidates in this sample. The same-era comparison traffic has unknown labels. The report contains archived links and IDs for local review, so keep it out of the public showcase export.
 
-For a second check, I used the same settings on [Reddit's 2019 Secondary Infektion case](https://www.reddit.com/r/RedditSafety/comments/e74nml/suspected_campaign_from_russia_on_reddit/). I queried the two accounts identified in the narrative and the first eight other accounts in the published table. Arctic Shift returned seven submissions from three accounts. I added 223 submissions sampled from the same subreddit-day windows. The review surfaced zero pairs. This limited check covers submission titles and links. Vote histories used in Reddit's investigation were outside the inputs.
+For a second check, we used the same settings on [Reddit's 2019 Secondary Infektion case](https://www.reddit.com/r/RedditSafety/comments/e74nml/suspected_campaign_from_russia_on_reddit/). We queried the two accounts identified in the narrative and the first eight other accounts in the published table. Arctic Shift returned seven submissions from three accounts. We added 223 submissions sampled from the same subreddit-day windows. The review surfaced zero pairs. This limited check covers submission titles and links. Vote histories used in Reddit's investigation were outside the inputs.
 
 ```sh
 python -m src.review_coordination data/interim/secondary-mixed.jsonl --cohort data/interim/secondary-cohort.jsonl
 ```
-
-## Timeline
-| Date | Goal |
-| --- | --- |
-| Nov 25, 24:00 Beijing time | One group member enters the project topic and presentation format in the showcase spreadsheet |
-| Dec 1, periods 9–10 | In-class showcase in Room 405, Dongxiayuan (东下院) |
-| Dec 6 | Submit showcase materials, source code, and the AI usage report on Canvas |
-| Dec 6 (tentative) | Online voting deadline from the course brief |
-
-## Showcase build plan
-
-**Proposed format: Live demo.** Run a local, resettable replay on the showcase laptop. Each post updates the detectors as it arrives in replay order. Use post timestamps for detection windows and measure processing time separately from the on-screen replay speed.
-
-### The 60-second demo
-
-1. Play **Real sharing map**. Point out how many URLs recur across accounts and how many pairs shared multiple distinct URLs. Open **Inspect posts** on the selected edge to compare the titles and posting gaps.
-2. Select **Next demo** for **12 shared articles** and inspect one of the matched URLs.
-3. Play **Live alert + redaction**. Invite a vote on which pair coordinated intentionally, then click both alerts to show their context.
-4. Play **Real privacy audit**. Open a mint diamond or use **Show likely disclosures**, then compare the evidence with an amber candidate pin.
-
-### Workstreams
-
-| Proposed owner | Deliverable |
-| --- | --- |
-| Coordination | In `src/coordination.py`, build a sliding-window account graph. For the timing-only baseline, connect pairs that post close together in time. For the proposed detector, connect pairs that share multiple distinct links close together in time. For both methods, surface groups as connected components and retain the matching events as evidence. |
-| Privacy | In `src/privacy.py`, detect email addresses and phone numbers with pattern matching. Use a few context cues, such as first-person contact phrases and support-contact language, to help distinguish personal disclosure from public contact details. Return categories and a redacted preview. Use synthetic contact details in the showcase. |
-| Replay and integration | In `src/stream.py`, replay local fixtures in timestamp order. In `src/evaluate.py`, run both detectors on labeled fixtures and produce the comparison chart and metrics. In `demo/`, build one screen with scenario selection, pause, reset, and clickable graph evidence. Detector owners supply labels and review errors. |
-
-Agree on one input record before implementation: `post_id`, `author_id` (an alias in the showcase), `timestamp`, `subreddit`, `text`, and `urls`. Each detector processes one record at a time. The demo renders the resulting alerts and redacted evidence. Keep the core replay and detectors runnable without internet access.
-
-### Evaluation
-
-- **Coordination.** Create labeled scenarios for ordinary traffic, a viral burst, and planted groups with varied group sizes and posting intervals. Include a recurring benign pattern to see where repeated sharing still produces alerts. Choose windows and thresholds on development scenarios, then freeze them for held-out replays. Report the share of benign scenarios flagged, precision and recall on account pairs, and time from the first planted event to the first flagged pair within each planted group. Include missed groups in the results. If a suitable Reddit sample from the pilot is available, use it as background traffic with aliased authors and sanitized text. The planted groups supply the positive labels.
-- **Privacy.** Compare pattern matching alone with pattern matching plus context on held-out synthetic posts labeled for email or phone disclosure. Include obfuscated contacts, order IDs, and public support contacts. Report per-category precision and recall for disclosure alerts, and show one false positive or false negative with its cause.
-- **Showcase checks.** Replay both scenarios from reset on the showcase laptop with networking off. Confirm the same alerts appear each run, the edge evidence matches the replay, and the privacy alert masks the full detected span. Record a short backup walkthrough once the demo is stable.
-
-### Build milestones
-
-| Target | Checkpoint |
-| --- | --- |
-| Nov 25–26 | Assign owners, agree on the input record, and prepare development and held-out fixtures. |
-| Nov 27–28 | Run both detectors end to end from the command line. Produce baseline results and inspect representative misses and false alarms. |
-| Nov 29 | Connect the results to a single demo screen. If the graph is unfinished, use a clickable table of account pairs and keep the same evidence walkthrough. |
-| Nov 30 | Freeze the replay, rehearse the 60-second walkthrough, test offline on the showcase laptop, and record the backup. |
-| Dec 1 | Present the live demo and have the results chart ready for follow-up questions. |
-| Dec 2–6 | Package the showcase materials and source code, finish the AI usage report, and submit on Canvas. Keep a record of AI-assisted decisions, prompts, and validation as work happens. |
