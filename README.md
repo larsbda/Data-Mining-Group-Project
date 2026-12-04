@@ -7,7 +7,6 @@ We combine our two pilot projects into one system that watches a stream of Reddi
 
 Local stream replay, both detectors, synthetic evaluations, and the offline showcase are available.
 
-
 ## Structure
 ```
 data/raw/        downloaded datasets (not committed)
@@ -68,6 +67,16 @@ When the sharing map finishes, it counts URLs shared by multiple accounts and pa
 
 In **Live alert + redaction**, both simulated pairs share two URLs with the same three-second gaps. Ask the audience to guess which pair coordinated intentionally, then click each alert to reveal the planted accounts and the independent bulletin feeds. The feed also masks a synthetic email. Launch the scene directly with `python -m demo.showcase --fixture demo/fixtures/alert-contrast.jsonl`.
 
+### The 90-second showcase
+
+Open [the four-slide deck](poster/slides.html) and the desktop demo in separate windows. Before starting, leave the deck on slide 1 and select **Live alert + redaction** in the demo.
+
+1. **Slides 1–2, about 20 seconds.** Introduce the two review questions and explain what produces a sharing alert. Leave the audience with the question on slide 2.
+2. **Live demo, about 45 seconds.** Play **Live alert + redaction**. Ask what evidence would distinguish the two pairs, then click both alerts to reveal their contexts. Use **Next demo** for **Real privacy audit** and open one example with **Show likely disclosures**.
+3. **Slides 3–4, about 25 seconds.** Return to the deck and advance once. Explain the link-rule trade-off, then show how much uncertainty remained after the privacy review. Save the detailed tables for questions.
+
+For a longer visit, show **Real sharing map** and ask which edge the audience would inspect first. Its 11 repeat-sharing pairs use links from the full archive with no timing cutoff. The live two-link rule flagged zero pairs in that archive. Open **12 shared articles** if someone asks for a historical example surfaced by the wider offline screen.
+
 ### Share the offline showcase
 
 Build a portable ZIP after preparing the data files above.
@@ -80,7 +89,7 @@ Share `output/AI3602-showcase.zip` with the team. Extract it, open a terminal in
 
 ### Show the published influence-operation case
 
-From **Real sharing map**, select **Next demo** and then **Play**. Each shared article appears as its own row between the two accounts, with both communities and the posting gap. Click a row to compare its archived titles and exact URLs, or choose **Inspect posts** to browse all the matches. You can also open [slide 6 of the companion deck](poster/slides.html#ira-case) or launch the 27-post clip directly:
+From **Real sharing map**, select **Next demo** and then **Play**. Each shared article appears as its own row between the two accounts, with both communities and the posting gap. Click a row to compare its archived titles and exact URLs, or choose **Inspect posts** to browse all the matches. You can also launch the 27-post clip directly:
 
 ```sh
 python -m demo.showcase --fixture data/interim/showcase-ira-case.jsonl
@@ -141,13 +150,24 @@ python -m src.privacy_triage data/interim/privacy-holdout-archive.jsonl | Set-Co
 
 #### Explain the remaining privacy flags
 
-[Slide 8](poster/slides.html#privacy-followup) groups all 143 pattern matches from 18,224 submissions by context and shows which posts the first pass kept. The second pass scored the 127 retained flags as 3 likely exposures, 14 likely false positives, and 110 inconclusive. The suspected false positives include 10 illustrative mailbox or domain patterns, two addresses marked as examples or replacements, one email-shaped MIME identifier, and one public tutoring offer. The original regex also caught three phone-shaped error codes that the first context filter had already suppressed.
+[Slide 4](poster/slides.html#privacy-followup) summarizes the second pass on the 127 retained flags from 18,224 submissions. The second pass scored them as 3 likely exposures, 14 likely false positives, and 110 inconclusive. This table groups all 143 initial matches by context and counts one reason per post.
+
+| Context in the original text | All matches | Kept | Suppressed |
+| --- | ---: | ---: | ---: |
+| Unclear ownership or purpose | 102 | 102 | 0 |
+| Example or replacement contact details | 15 | 12 | 3 |
+| Phone-shaped digits or error codes | 11 | 0 | 11 |
+| Quoted text, logs, or mail identifiers | 10 | 8 | 2 |
+| First-person ownership cues | 3 | 3 | 0 |
+| Public contact invitation | 1 | 1 | 0 |
+| Partially masked contact details | 1 | 1 | 0 |
+| Total posts | 143 | 127 | 16 |
 
 ```powershell
 python -m src.privacy_followup data/interim/privacy-expanded-archive.jsonl data/interim/privacy-holdout-archive.jsonl | Set-Content -Encoding UTF8 output/privacy-followup.json
 ```
 
-Use the normalized source archives with their original title and body text. The report contains aggregate counts and reason codes. The rules inspect each matched value and the surrounding text, including [reserved example domains](https://www.iana.org/help/example-domains), error labels, headers, and first-person ownership cues. A flagged post stays under review when any of its flagged values remains inconclusive. Posts with a likely exposure take precedence in the distribution. The slide uses paraphrased examples. These categories are rule estimates, and reviewers have yet to establish independently adjudicated labels for this sample.
+Use the normalized source archives with their original title and body text. The report contains aggregate counts and reason codes. The rules inspect each matched value and the surrounding text, including [reserved example domains](https://www.iana.org/help/example-domains), error labels, headers, and first-person ownership cues. A flagged post stays under review when any of its flagged values remains inconclusive. Posts with a likely exposure take precedence in the distribution. The portable showcase uses paraphrased examples. These categories are rule estimates, and reviewers have yet to establish independently adjudicated labels for this sample.
 
 ### Run the larger archive showcase
 

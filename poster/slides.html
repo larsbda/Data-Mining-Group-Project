@@ -3,36 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI3602 Showcase | Coordination Signals and Privacy Risks on Reddit</title>
+<title>AI3602 Group 35 | Streaming Risk Detection on Reddit</title>
 <style>
   :root {
     --bg: #111821;
-    --panel: #192430;
-    --panel-hi: #213040;
-    --border: #31465b;
+    --panel: #182431;
+    --track: #263747;
+    --border: #32465a;
     --text: #edf3f9;
-    --muted: #acbfd1;
+    --muted: #b5c7d8;
     --mint: #82e2c1;
     --amber: #f4bb73;
-    --blue: #9bbaff;
-    --coral: #ff7b72;
-    --purple: #c297ff;
+    --blue: #a6bfff;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     height: 100%;
     background: #0a0f15;
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     overflow: hidden;
   }
-  .deck {
-    width: 100vw;
-    height: calc(100dvh - 42px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
+  .deck { height: calc(100dvh - 42px); display: grid; place-items: center; }
   .slide {
     display: none;
     width: min(1280px, 96vw);
@@ -40,136 +32,147 @@
     background: var(--bg);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: clamp(14px, 3.5vh, 34px) clamp(18px, 3.6vw, 50px) 16px;
+    padding: clamp(16px, 3.4vh, 34px) clamp(18px, 3.3vw, 46px) 15px;
     flex-direction: column;
-    justify-content: space-between;
-    gap: clamp(10px, 2vh, 18px);
+    gap: clamp(12px, 2.2vh, 21px);
     overflow: auto;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 24px 64px #0008;
   }
   .slide.active { display: flex; }
   .slide > * { flex-shrink: 0; }
   .eyebrow {
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
     color: var(--mint);
-    margin-bottom: 8px;
-  }
-  h1 {
-    font-size: clamp(32px, 4vw, 48px);
-    line-height: 1.12;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    margin-bottom: 12px;
-  }
-  h2 {
-    font-size: clamp(25px, 2.8vw, 36px);
-    line-height: 1.18;
+    font-size: 13px;
     font-weight: 750;
-    letter-spacing: -0.015em;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
     margin-bottom: 8px;
   }
-  .subtitle {
-    font-size: clamp(15px, 1.7vw, 19px);
-    line-height: 1.38;
-    color: var(--muted);
-    max-width: 920px;
-  }
-  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-  .card {
+  h1, h2 { font-weight: 780; letter-spacing: -0.035em; line-height: 1.07; text-wrap: balance; }
+  h1 { font-size: clamp(41px, 4.8vw, 68px); text-wrap: initial; }
+  h2 { font-size: clamp(32px, 4.05vw, 55px); }
+  h3 { font-size: clamp(18px, 2.05vw, 26px); line-height: 1.16; }
+  .subtitle { margin-top: 10px; max-width: 950px; }
+  .subtitle, .lede, .fine { color: var(--muted); line-height: 1.35; }
+  .subtitle, .lede { font-size: clamp(17px, 1.85vw, 23px); }
+  .fine { font-size: clamp(13px, 1.35vw, 17px); }
+  .muted { color: var(--muted); }
+  .mint { color: var(--mint); }
+  .amber { color: var(--amber); }
+  .blue { color: var(--blue); }
+  .numeric { font-variant-numeric: tabular-nums; }
+  .panel {
     background: var(--panel);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: clamp(10px, 2vh, 16px) clamp(10px, 1.5vw, 18px);
+    border-radius: 12px;
+    padding: clamp(12px, 2vh, 22px) clamp(13px, 1.8vw, 24px);
   }
-  .card.mint { border-top: 3px solid var(--mint); }
-  .card.amber { border-top: 3px solid var(--amber); }
-  .card.blue { border-top: 3px solid var(--blue); }
-  .card.coral { border-top: 3px solid var(--coral); }
-  .card.purple { border-top: 3px solid var(--purple); }
-  .card h3 {
-    font-size: 16px;
-    font-weight: 700;
-    margin-bottom: 7px;
-    color: var(--text);
-  }
-  .card p, .note {
-    font-size: clamp(14px, 1.35vw, 17px);
-    line-height: 1.4;
-    color: var(--muted);
-  }
-  .table-wrap { overflow-x: auto; }
-  .results {
-    width: 100%;
-    border-collapse: collapse;
-    text-align: left;
-    font-size: clamp(14px, 1.4vw, 18px);
-    font-variant-numeric: tabular-nums;
-  }
-  .results th, .results td {
-    padding: clamp(5px, 1.2vh, 11px) 10px;
-    border-bottom: 1px solid var(--border);
-  }
-  .results thead { color: var(--muted); }
-  .results .num { text-align: right; white-space: nowrap; }
-  .results .highlight { background: var(--panel-hi); color: var(--mint); }
-  .results.compact th, .results.compact td { padding-block: clamp(4px, 0.8vh, 7px); }
-  .stat {
-    font-size: clamp(26px, 3.2vw, 42px);
-    font-weight: 800;
-    line-height: 1.1;
-    margin-bottom: 6px;
-  }
-  .stat.mint { color: var(--mint); }
-  .stat.amber { color: var(--amber); }
-  .stat.blue { color: var(--blue); }
-  .stat.coral { color: var(--coral); }
-  .pipeline {
+  .middle { margin-block: auto; }
+  .cover {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: stretch;
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.25fr);
+    gap: clamp(18px, 3vw, 42px);
+    align-items: center;
+  }
+  .cover .lede { margin-top: 16px; }
+  .questions {
+    list-style: none;
+    display: grid;
+    gap: 10px;
+    margin-top: clamp(14px, 3vh, 27px);
+    font-size: clamp(15px, 1.6vw, 21px);
+    line-height: 1.32;
+  }
+  .questions li { border-left: 2px solid var(--mint); padding-left: 12px; }
+  .questions li + li { border-color: var(--blue); }
+  .map { padding: 10px; }
+  .map-plot {
+    aspect-ratio: 767 / 419;
+    position: relative;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--bg);
+  }
+  .map-plot img {
+    /* Display just the graph region (583,176,767,419) of the 1388 x 804 demo capture. */
+    position: absolute;
+    width: 180.965%;
+    max-width: none;
+    left: -76.010%;
+    top: -42.005%;
+  }
+  .map figcaption { padding: 8px 4px 2px; }
+  .map figcaption strong { color: var(--text); }
+  .rule-flow {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .68fr);
+    gap: clamp(9px, 1.45vw, 18px);
+    margin-bottom: 10px;
+  }
+  .round .fine, .alert .fine { margin-top: 5px; }
+  .round h3, .alert h3 { margin-top: 5px; }
+  .events { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .event { border-top: 2px solid var(--blue); padding-top: 5px; }
+  .event b { display: block; font-size: clamp(23px, 3vw, 39px); line-height: 1.1; }
+  .event span { font-size: clamp(12px, 1.35vw, 16px); color: var(--muted); }
+  .alert { border-color: var(--mint); background: #16322f; align-content: center; }
+  .alert-time { font-size: clamp(26px, 3.5vw, 46px); font-weight: 800; line-height: 1.05; }
+  .callout {
+    border-left: 3px solid var(--mint);
+    padding: 3px 0 3px 14px;
+    font-size: clamp(18px, 2.2vw, 28px);
+    line-height: 1.3;
+  }
+  .comparison { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(10px, 1.5vw, 18px); }
+  .metric h3 { margin-bottom: 3px; }
+  .metric .fine { min-height: 2.7em; max-width: 35ch; }
+  .bar-row {
+    display: grid;
+    grid-template-columns: minmax(75px, .8fr) minmax(0, 1.75fr) minmax(42px, .5fr);
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .bar-label { color: var(--muted); font-size: clamp(13px, 1.5vw, 18px); }
+  .track { height: clamp(12px, 2.8vh, 24px); border-radius: 4px; background: var(--track); overflow: hidden; }
+  .bar { height: 100%; width: var(--length); background: currentColor; border-radius: inherit; }
+  .bar-value { justify-self: end; font-size: clamp(22px, 3vw, 38px); line-height: 1.08; font-weight: 800; }
+  .matched {
+    display: grid;
+    grid-template-columns: minmax(0, 1.8fr) auto auto;
+    align-items: center;
+    gap: clamp(14px, 3vw, 40px);
+  }
+  .matched .fine { margin-top: 4px; }
+  .matched-score b { display: block; font-size: clamp(25px, 3.3vw, 42px); line-height: 1.08; white-space: nowrap; }
+  .matched-score span { font-size: clamp(13px, 1.4vw, 17px); color: var(--muted); white-space: nowrap; }
+  .privacy-bar { display: flex; height: clamp(28px, 6vh, 48px); gap: 2px; border-radius: 6px; overflow: hidden; }
+  .privacy-bar span { flex: var(--count) 1 0; background: currentColor; }
+  .privacy-results {
+    display: grid;
+    grid-template-columns: .95fr 1.1fr 1fr;
     gap: 14px;
+    margin-top: 13px;
   }
-  .step-tag {
-    display: inline-block;
-    font-size: 11px;
-    font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: var(--panel-hi);
-    color: var(--mint);
-    margin-bottom: 8px;
-  }
-  code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.9em;
-    background: #0d141c;
-    color: var(--mint);
-    padding: 2px 6px;
-    border-radius: 4px;
-  }
+  .privacy-results b { display: block; font-size: clamp(28px, 4.2vw, 55px); line-height: 1.03; }
+  .privacy-results span { font-size: clamp(14px, 1.7vw, 22px); line-height: 1.2; }
   .footer {
     display: flex;
     justify-content: space-between;
-    align-items: center;
     gap: 12px;
+    margin-top: auto;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
     font-size: 12px;
     color: var(--muted);
-    border-top: 1px solid #223244;
-    padding-top: 10px;
   }
   .footer span:last-child { flex-shrink: 0; }
-  .footer a { color: var(--blue); }
   .controls {
     position: fixed;
     right: 20px;
     bottom: 8px;
     display: flex;
     gap: 8px;
-    z-index: 20;
   }
   .controls button {
     background: var(--panel);
@@ -180,17 +183,18 @@
     font-size: 12px;
     cursor: pointer;
   }
-  .controls button:hover { background: var(--panel-hi); }
+  .controls button:hover { background: var(--track); }
 
-  @media screen and (max-width: 650px) {
-    .grid-2, .grid-3, .pipeline { grid-template-columns: 1fr; }
-    .results { min-width: 440px; }
+  @media screen and (max-width: 700px) {
+    .cover, .comparison { grid-template-columns: 1fr; }
+    .rule-flow { grid-template-columns: 1fr 1fr; }
+    .alert, .matched > div:first-child { grid-column: 1 / -1; }
+    .matched { grid-template-columns: 1fr 1fr; }
   }
-
   @media print {
     @page { size: 1280px 720px; margin: 0; }
-    html, body { background: var(--bg); overflow: visible; height: auto; }
-    .deck { display: block; width: auto; height: auto; }
+    html, body { background: var(--bg); overflow: visible; height: auto; print-color-adjust: exact; }
+    .deck { display: block; height: auto; }
     .slide {
       display: flex !important;
       width: 1280px;
@@ -200,7 +204,6 @@
       box-shadow: none;
       overflow: visible;
       padding: 30px 48px 20px;
-      page-break-after: always;
       break-after: page;
     }
     .controls { display: none; }
@@ -210,296 +213,141 @@
 <body>
 <div class="deck">
 
-  <!-- SLIDE 1: Title -->
-  <section class="slide active">
-    <div>
-      <div class="eyebrow">AI3602 Data Mining · Final Project Showcase · Dec 1, 2026</div>
-      <h1>Coordination Signals and Privacy Risks on Reddit</h1>
-      <p class="subtitle">
-        An offline replay shows how a live rule flags rapid link sharing and how context helps screen and redact possible contact disclosures.
-      </p>
-    </div>
-
-    <div class="grid-3">
-      <div class="card mint">
-        <div class="stat mint">10,843</div>
-        <h3>Sharing map posts</h3>
-        <p>Across four subreddits, 502 URLs appeared under multiple accounts and 11 pairs shared more than one URL.</p>
+  <section id="overview" class="slide active" aria-labelledby="overview-title">
+    <div class="cover middle">
+      <div>
+        <p class="eyebrow">AI3602 Data Mining &middot; Group 35</p>
+        <h1 id="overview-title">Streaming Risk Detection on Reddit</h1>
+        <p class="lede">We replayed real Reddit posts in order to test what simple detectors could flag as new posts arrive.</p>
+        <ul class="questions">
+          <li>When does sharing the same news look like coordination?</li>
+          <li>When does contact information look like a personal disclosure?</li>
+        </ul>
       </div>
-      <div class="card amber">
-        <div class="stat amber">15,661</div>
-        <h3>Historical case corpus</h3>
-        <p>14,469 submissions from the published cohort plus 1,192 comparison posts. One pair shared 12 articles in about nine days.</p>
-      </div>
-      <div class="card coral">
-        <div class="stat coral">18,224</div>
-        <h3>Posts screened for privacy</h3>
-        <p>Two samples from seven communities. The live replay shows the 8,803-post August sample.</p>
-      </div>
+      <figure class="panel map">
+        <div class="map-plot">
+          <img src="charts/demo-sharing-map.png" alt="A sharing graph across four news and technology subreddits. The highlighted edge connects two accounts that shared three distinct URLs.">
+        </div>
+        <figcaption class="fine">
+          <strong>10,843 archived posts &middot; 4 subreddits</strong><br>
+          Edges show shared links, not coordination.
+        </figcaption>
+      </figure>
     </div>
-
-    <div class="footer">
-      <span><code>python -m demo.showcase</code> · Offline replay · ← → to navigate</span>
-      <span>1 / 8</span>
-    </div>
+    <div class="footer"><span>Final Project Showcase</span><span>1 / 4</span></div>
   </section>
 
-  <!-- SLIDE 2: Architecture -->
-  <section id="architecture" class="slide">
-    <div>
-      <div class="eyebrow">System Design</div>
-      <h2>Event-Time Replay and Offline Analysis</h2>
-      <p class="subtitle">
-        The replay consumes posts in timestamp order. Detection windows use the original event time, so changing playback speed leaves alert decisions unchanged.
-      </p>
+  <section id="architecture" class="slide" aria-labelledby="architecture-title">
+    <header>
+      <p class="eyebrow">Before the demo</p>
+      <h2 id="architecture-title">What triggers a sharing alert?</h2>
+      <p class="subtitle">Same pair, two different links. For each link, the two posts must be at most five seconds apart.</p>
+    </header>
+
+    <div class="middle">
+      <div class="rule-flow">
+        <div class="panel round">
+          <p class="eyebrow blue">First link</p>
+          <h3>Match at 3s</h3>
+          <div class="events numeric">
+            <div class="event"><b>0s</b><span>Account A</span></div>
+            <div class="event"><b>3s</b><span>Account B</span></div>
+          </div>
+        </div>
+        <div class="panel round">
+          <p class="eyebrow blue">Second link</p>
+          <h3>Match at 31s</h3>
+          <div class="events numeric">
+            <div class="event"><b>28s</b><span>Account A</span></div>
+            <div class="event"><b>31s</b><span>Account B</span></div>
+          </div>
+        </div>
+        <div class="panel alert">
+          <p class="alert-time mint numeric">31s</p>
+          <h3>Alert fires</h3>
+          <p class="fine">Both matches fall within a rolling 60-second window.</p>
+        </div>
+      </div>
+      <p class="fine">Example from the simulated demo. The rule uses post timestamps, not playback speed.</p>
     </div>
 
-    <div class="pipeline">
-      <div class="card blue">
-        <h3>Prepare the posts</h3>
-        <p>Deduplicate the archive, alias authors, combine titles and bodies, and convert timestamps to UTC. Synthetic fixtures provide labeled test cases.</p>
-      </div>
-      <div class="card mint">
-        <h3>Detect rapid repeat sharing</h3>
-        <p>Match the same normalized URL within 5 seconds. Alert on an account pair when matches cover two distinct URLs in a rolling 60-second window.</p>
-      </div>
-      <div class="card amber">
-        <h3>Flag and redact contact patterns</h3>
-        <p>Match emails and North American phone numbers. Context rules suppress some examples and technical values. Redaction masks recognized identifiers.</p>
-      </div>
-      <div class="card purple">
-        <h3>Precompute views and review results</h3>
-        <p>Prepare the map groups and privacy decisions from the archive. Use a wider search window to review historical link sharing.</p>
-      </div>
-    </div>
-
-    <p class="note">The sharing inspector displays the original article URLs when available. The portable privacy scene uses generated or paraphrased previews.</p>
-
-    <div class="footer">
-      <span><code>src/coordination.py</code> · <code>src/privacy.py</code> · <code>demo/showcase.py</code></span>
-      <span>2 / 8</span>
-    </div>
+    <p class="callout">Could two independent feeds trigger the same alert?</p>
+    <div class="footer"><span>Switch to the demo now</span><span>2 / 4</span></div>
   </section>
 
-  <!-- SLIDE 3: Live Demo Walkthrough -->
-  <section id="walkthrough" class="slide">
-    <div>
-      <div class="eyebrow">Live Demo Guide</div>
-      <h2>Four Scenes in the Live Demo</h2>
-      <p class="subtitle">
-        Launch <code>python -m demo.showcase</code>. Use <strong>Play</strong> to run a scene and <strong>Next demo</strong> to move through the playlist.
-      </p>
-    </div>
+  <section id="archive-stress" class="slide" aria-labelledby="archive-title">
+    <header>
+      <p class="eyebrow">Finding 1 &middot; Link sharing</p>
+      <h2 id="archive-title">Two links cut mixed alerts but missed more pairs</h2>
+      <p class="subtitle">We replayed 126 controlled trials, each adding one planted pair to archived Reddit traffic.</p>
+    </header>
 
-    <div class="grid-2">
-      <div class="card mint">
-        <span class="step-tag">SCENE 1</span>
-        <h3>Real Sharing Map</h3>
-        <p>Replay 10,843 posts from 4,232 accounts. Thicker edges show more shared URLs. Inspect the selected pair’s three URLs and posting gaps.</p>
+    <div class="comparison middle">
+      <div class="panel metric">
+        <h3>Planted pairs caught</h3>
+        <p class="fine">Out of 126 planted pairs. The two-link rule caught only the tightest timing group.</p>
+        <div class="bar-row numeric">
+          <span class="bar-label">One link</span><div class="track" aria-hidden="true"><div class="bar blue" style="--length: 66.6667%"></div></div><b class="bar-value blue">84</b>
+        </div>
+        <div class="bar-row numeric">
+          <span class="bar-label">Two links</span><div class="track" aria-hidden="true"><div class="bar mint" style="--length: 33.3333%"></div></div><b class="bar-value mint">42</b>
+        </div>
       </div>
-      <div class="card blue">
-        <span class="step-tag">SCENE 2</span>
-        <h3>12 Shared Articles</h3>
-        <p>The offline screen found two accounts that shared 12 articles. Click a row to compare both posts, the original URLs, and the posting gap.</p>
-      </div>
-      <div class="card purple">
-        <span class="step-tag">SCENE 3</span>
-        <h3>Live Alert + Redaction</h3>
-        <p>Two simulated pairs trigger the same alert. Guess which coordinated, then click each pair to reveal its context. The feed also masks a synthetic email.</p>
-      </div>
-      <div class="card coral">
-        <span class="step-tag">SCENE 4</span>
-        <h3>Real Privacy Audit</h3>
-        <p>Watch six-hour volume bars fill as 8,803 posts replay. Click a mint diamond or use <strong>Show likely disclosures</strong> to open a manually reviewed, redacted example.</p>
+      <div class="panel metric">
+        <h3>Mixed alerts</h3>
+        <p class="fine">Alerts linking a planted account to an archived account. Scale from 0 to 13.</p>
+        <div class="bar-row numeric">
+          <span class="bar-label">One link</span><div class="track" aria-hidden="true"><div class="bar blue" style="--length: 100%"></div></div><b class="bar-value blue">13</b>
+        </div>
+        <div class="bar-row numeric">
+          <span class="bar-label">Two links</span><div class="track" aria-hidden="true"><div class="bar mint" style="--length: 0%"></div></div><b class="bar-value mint">0</b>
+        </div>
       </div>
     </div>
 
-    <div class="footer">
-      <span>Current playlist in <code>demo/showcase.py</code></span>
-      <span>3 / 8</span>
-    </div>
+    <aside class="panel matched" aria-label="Separate matched control test">
+      <div>
+        <h3>Same links and timing, same alerts</h3>
+        <p class="fine">In a separate control test, the two-link rule could not tell the planted pairs from simulated independent feeds.</p>
+      </div>
+      <div class="matched-score numeric"><b>15 / 42</b><span>planted pairs</span></div>
+      <div class="matched-score numeric"><b>15 / 42</b><span>benign pairs</span></div>
+    </aside>
+    <div class="footer"><span>Controlled trials on archived traffic &middot; Not a measure of real-world manipulation</span><span>3 / 4</span></div>
   </section>
 
-  <!-- SLIDE 4: Archive Stress Test -->
-  <section id="archive-stress" class="slide">
-    <div>
-      <div class="eyebrow">Coordination Evaluation · 10,843 Archived Posts</div>
-      <h2>Link Rules in 126 Planted Trials</h2>
-      <p class="subtitle">We tested one planted pair at a time across 21 archive days, two levels of URL popularity, and three fixed timing patterns.</p>
-    </div>
+  <section id="privacy-followup" class="slide" aria-labelledby="privacy-title">
+    <header>
+      <p class="eyebrow">Finding 2 &middot; Contact disclosure</p>
+      <h2 id="privacy-title">Most privacy flags remained inconclusive</h2>
+      <p class="subtitle"><strong>18,224</strong> archived posts yielded <strong>143</strong> pattern matches. A first context filter kept <strong>127</strong> for further assessment.</p>
+    </header>
 
-    <div class="table-wrap">
-      <table class="results" aria-label="Expanded archive stress test results">
-        <thead>
-          <tr><th scope="col">Rule</th><th scope="col" class="num">Tight</th><th scope="col" class="num">Delayed</th><th scope="col" class="num">Spaced</th><th scope="col" class="num">Mixed flags</th><th scope="col" class="num">Archive-only flags</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Timing only</th><td class="num">42 / 42</td><td class="num">0 / 42</td><td class="num">42 / 42</td><td class="num">268</td><td class="num">502</td></tr>
-          <tr><th scope="row">One shared URL</th><td class="num">42 / 42</td><td class="num">0 / 42</td><td class="num">42 / 42</td><td class="num">13</td><td class="num">4</td></tr>
-          <tr class="highlight"><th scope="row">Two distinct URLs</th><td class="num">42 / 42</td><td class="num">0 / 42</td><td class="num">0 / 42</td><td class="num">0</td><td class="num">0</td></tr>
-          <tr><th scope="row">Time-weighted score (offline)</th><td class="num">21 / 42</td><td class="num">0 / 42</td><td class="num">21 / 42</td><td class="num">6</td><td class="num">0</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <p class="note"><strong>The live two-link rule catches all tight pairs and misses the delayed and spaced pairs.</strong> A mixed flag connects a planted account to an archived account. Archive-only flags come from the unmodified archive, where true coordination is unknown.</p>
-
-    <div class="footer">
-      <span><code>src.evaluate</code> on <code>sharing-expanded-archive.jsonl</code></span>
-      <span>4 / 8</span>
-    </div>
-  </section>
-
-  <!-- SLIDE 5: Varied Stress Test -->
-  <section id="varied-stress" class="slide">
-    <div>
-      <div class="eyebrow">Coordination Evaluation · 210 Additional Trials</div>
-      <h2>Benign Syndication Can Trigger the Same Alert</h2>
-      <p class="subtitle">With thresholds fixed, we varied timing and group size on the same archive days. Each row shows trials where the rule flagged at least one pair of added accounts.</p>
-    </div>
-
-    <div class="table-wrap">
-      <table class="results" aria-label="Trials with at least one alert between the added accounts">
-        <thead>
-          <tr><th scope="col">Simulated case</th><th scope="col" class="num">One-link rule</th><th scope="col" class="num">Two-link rule</th></tr>
-        </thead>
-        <tbody>
-          <tr class="highlight"><th scope="row">Planted pair near the 5-second cutoff</th><td class="num">35 / 42</td><td class="num">15 / 42</td></tr>
-          <tr class="highlight"><th scope="row">Benign feeds with the same timing and URLs</th><td class="num">35 / 42</td><td class="num">15 / 42</td></tr>
-          <tr><th scope="row">Planted pair near the 60-second window</th><td class="num">42 / 42</td><td class="num">23 / 42</td></tr>
-          <tr><th scope="row">Planted trio across communities</th><td class="num">42 / 42</td><td class="num">42 / 42</td></tr>
-          <tr><th scope="row">Benign feeds repeating one story</th><td class="num">35 / 42</td><td class="num">0 / 42</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <p class="note">The two-link rule flagged all three pairwise links in <strong>10 of the 42 trios</strong>. The matched benign control shows why the URLs and posting gaps alone leave intent unresolved.</p>
-
-    <div class="footer">
-      <span><code>src.evaluate --varied-stress</code> · 42 trials per case type</span>
-      <span>5 / 8</span>
-    </div>
-  </section>
-
-  <!-- SLIDE 6: Published Influence Operation -->
-  <section id="ira-case" class="slide">
-    <div>
-      <div class="eyebrow">Historical Archive · September 20–29, 2016</div>
-      <h2>Two Accounts Shared the Same 12 Articles</h2>
-      <p class="subtitle">Both accounts appear on Reddit’s investigation roster. The offline screen surfaced the pair across 18 communities and four publishers.</p>
-    </div>
-
-    <div class="grid-3">
-      <div class="card mint">
-        <div class="stat mint">1m 17s</div>
-        <h3>Police misconduct story</h3>
-        <p>r/blackpower → r/BlackLivesMatter</p>
+    <div class="panel middle">
+      <h3>What the second pass found</h3>
+      <div class="privacy-results numeric">
+        <div><b class="mint">3</b><span>Likely disclosures</span></div>
+        <div><b class="amber">14</b><span>Likely false positives</span></div>
+        <div><b class="blue">110</b><span>Inconclusive</span></div>
       </div>
-      <div class="card blue">
-        <div class="stat blue">18m 51s</div>
-        <h3>Keith Scott shooting story</h3>
-        <p>r/AfricanAmerican → r/blackpower</p>
-      </div>
-      <div class="card amber">
-        <div class="stat amber">28m 45s</div>
-        <h3>Media trust at HBCUs</h3>
-        <p>r/education → r/blackculture</p>
-      </div>
-    </div>
-    <div class="table-wrap">
-      <table class="results" aria-label="Account activity in the nine-day archive window">
-        <thead>
-          <tr><th scope="col">Account</th><th scope="col" class="num">Archived posts</th><th scope="col" class="num">URLs shared with the same third account</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Account 001</th><td class="num"><strong>45</strong></td><td class="num">6</td></tr>
-          <tr><th scope="row">Account 002</th><td class="num"><strong>42</strong></td><td class="num">4</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="note">The offline screen allowed gaps up to 24 hours and up to five observed sharers per URL. The pair still qualified with 1,192 comparison posts. The live rule flagged zero pairs in the full historical corpus. Publisher-matched shuffles often produced an equal or higher score.</p>
-    <div class="footer">
-      <span><a href="https://www.reddit.com/r/reddit.com/wiki/suspiciousaccounts/">Reddit investigation roster</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/32832674/">Alizadeh et al. (2020)</a> · Arctic Shift</span>
-      <span>6 / 8</span>
-    </div>
-  </section>
-
-  <!-- SLIDE 7: Privacy Audit -->
-  <section id="privacy-audit" class="slide">
-    <div>
-      <div class="eyebrow">Privacy Audit · Seven Subreddits</div>
-      <h2>Contact Screening Across Two Archive Samples</h2>
-      <p class="subtitle">The live replay shows August. The offline audit also screened a later sample from the same communities.</p>
-    </div>
-
-    <div class="table-wrap">
-      <table class="results" aria-label="Privacy screening counts by archive sample">
-        <thead>
-          <tr><th scope="col">2024 sample</th><th scope="col" class="num">Posts screened</th><th scope="col" class="num">Pattern matches</th><th scope="col" class="num">Suppressed</th><th scope="col" class="num">Candidates</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">August</th><td class="num">8,803</td><td class="num">71</td><td class="num">13</td><td class="num">58</td></tr>
-          <tr><th scope="row">October–November</th><td class="num">9,421</td><td class="num">72</td><td class="num">3</td><td class="num">69</td></tr>
-          <tr class="highlight"><th scope="row">Combined</th><td class="num">18,224</td><td class="num">143</td><td class="num">16</td><td class="num">127</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div class="grid-2">
-      <div class="card mint">
-        <h3>11 labeled synthetic posts</h3>
-        <p>Context removed all three false alerts. The detector still missed one obfuscated email and one obfuscated phone number.</p>
-      </div>
-      <div class="card purple">
-        <h3>Examples from the archive</h3>
-        <p>Manual inspection found two likely personal email disclosures in August and one likely work-account email in the later sample.</p>
+      <div class="privacy-bar" aria-hidden="true" style="margin-top: 15px">
+        <span class="mint" style="--count: 3"></span>
+        <span class="amber" style="--count: 14"></span>
+        <span class="blue" style="--count: 110"></span>
       </div>
     </div>
 
-    <div class="footer">
-      <span>No independently adjudicated precision or recall for the archive samples</span>
-      <span>7 / 8</span>
-    </div>
-  </section>
-
-  <!-- SLIDE 8: Contact Flag Review -->
-  <section id="privacy-followup" class="slide">
     <div>
-      <div class="eyebrow">Privacy Follow-up · 18,224 Archived Posts</div>
-      <h2>What the Contact Patterns Matched</h2>
-      <p class="subtitle">143 posts matched the original patterns. Of those, 124 matched email only, 17 matched phone only, and 2 matched both.</p>
+      <p class="callout">A phone number and an error code can look alike. The surrounding words help, but they often don't tell us whose details were posted or why.</p>
     </div>
-
-    <div class="table-wrap">
-      <table class="results compact" aria-label="Context of all pattern matches and first-pass decisions">
-        <thead>
-          <tr><th scope="col">Context in the original text</th><th scope="col" class="num">All matches</th><th scope="col" class="num">Kept</th><th scope="col" class="num">Suppressed</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Unclear ownership or purpose</th><td class="num">102</td><td class="num">102</td><td class="num">0</td></tr>
-          <tr><th scope="row">Example or replacement contact details</th><td class="num">15</td><td class="num">12</td><td class="num">3</td></tr>
-          <tr><th scope="row">Phone-shaped digits or error codes</th><td class="num">11</td><td class="num">0</td><td class="num">11</td></tr>
-          <tr><th scope="row">Quoted text, logs, or mail identifiers</th><td class="num">10</td><td class="num">8</td><td class="num">2</td></tr>
-          <tr><th scope="row">First-person ownership cues</th><td class="num">3</td><td class="num">3</td><td class="num">0</td></tr>
-          <tr><th scope="row">Public contact invitation</th><td class="num">1</td><td class="num">1</td><td class="num">0</td></tr>
-          <tr><th scope="row">Partially masked contact details</th><td class="num">1</td><td class="num">1</td><td class="num">0</td></tr>
-          <tr class="highlight"><th scope="row">Total posts</th><td class="num">143</td><td class="num">127</td><td class="num">16</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <p class="note">For the 127 flags the first pass kept, the second pass estimated <strong>3 likely exposures</strong>, <strong>14 likely false positives</strong>, and <strong>110 inconclusive</strong>.</p>
-    <div class="footer">
-      <span><code>src.privacy_followup</code> · One reason per post · Rule estimates for review</span>
-      <span>8 / 8</span>
-    </div>
+    <div class="footer"><span>Rule-based triage, not verified labels &middot; August and October&ndash;November 2024 samples</span><span>4 / 4</span></div>
   </section>
 
 </div>
 
 <div class="controls">
-  <button onclick="go(-1)">← Prev</button>
-  <button onclick="go(1)">Next →</button>
+  <button onclick="go(-1)">&larr; Prev</button>
+  <button onclick="go(1)">Next &rarr;</button>
   <button onclick="toggleFull()">Fullscreen (F)</button>
 </div>
 
