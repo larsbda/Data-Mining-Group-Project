@@ -53,7 +53,7 @@ def build_bundle(output: Path, *, root: Path = ROOT) -> None:
     if missing:
         raise ValueError(f"prepare the showcase assets in data/interim first: {', '.join(missing)}")
 
-    source = [root / name for name in ("README.md", "COURSE_PROJECT_ARRANGEMENTS.md", "requirements.txt", ".gitignore")]
+    source = [root / name for name in ("README.md", ".gitignore")]
     for folder in ("src", "demo", "tests"):
         source.extend(sorted((root / folder).glob("*.py")))
     source.extend(sorted((root / "demo" / "fixtures").glob("*.jsonl")))
